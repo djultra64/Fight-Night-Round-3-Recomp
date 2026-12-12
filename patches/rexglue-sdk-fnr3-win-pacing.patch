@@ -1,0 +1,184 @@
+diff --git a/src/graphics/fnr3_win_pacing.h b/src/graphics/fnr3_win_pacing.h
+new file mode 100644
+--- /dev/null
++++ b/src/graphics/fnr3_win_pacing.h
+@@ -0,0 +1,99 @@
++// Deadline waits for FNR3's Windows Vulkan runtime. Project work by djultra64.
++#pragma once
++#include <windows.h>
++
++#include <algorithm>
++#include <chrono>
++#include <cstdint>
++
++namespace fnr3::win_pacing {
++class Event final {
++ public:
++  Event() : handle_(CreateEventW(nullptr, FALSE, FALSE, nullptr)) {}
++  Event(const Event&) = delete;
++  Event& operator=(const Event&) = delete;
++  ~Event() {
++    if (handle_) CloseHandle(handle_);
++  }
++  HANDLE get() const { return handle_; }
++
++ private:
++  HANDLE handle_;
++};
++
++// There is one command processor. This auto-reset event is only a hint to
++// recheck WAIT_REG_MEM. A missed or stale hint cannot satisfy a guest wait.
++inline HANDLE WakeEvent() {
++  static Event event;
++  return event.get();
++}
++
++class Timer final {
++ public:
++  explicit Timer(bool enabled) {
++    if (enabled) {
++      constexpr DWORD kHighResolution = 0x00000002;
++      timer_ = CreateWaitableTimerExW(nullptr, nullptr, kHighResolution,
++                                      TIMER_MODIFY_STATE | SYNCHRONIZE);
++    }
++  }
++  Timer(const Timer&) = delete;
++  Timer& operator=(const Timer&) = delete;
++  ~Timer() { Disable(); }
++  bool available() const { return timer_ != nullptr; }
++  // A timeout also consumed the original wait. Retire a failed handle once.
++  bool Wait(LONGLONG delay, HANDLE wake, DWORD timeout) {
++    if (!timer_) return false;
++    LARGE_INTEGER due;
++    due.QuadPart = -delay;
++    if (SetWaitableTimer(timer_, &due, 0, nullptr, nullptr, FALSE)) {
++      HANDLE handles[] = {timer_, wake};
++      DWORD status = wake ? WaitForMultipleObjects(2, handles, FALSE, timeout)
++                          : WaitForSingleObject(timer_, timeout);
++      if (status == WAIT_OBJECT_0 || (wake && status == WAIT_OBJECT_0 + 1))
++        return true;
++      Disable();
++      return status == WAIT_TIMEOUT;
++    }
++    Disable();
++    return false;
++  }
++  template <class Clock>
++  bool UntilVblank(uint64_t start, uint64_t interval, uint64_t frequency) {
++    if (!available() || !frequency || Clock::guest_time_scalar() != 1.0)
++      return false;
++    const uint64_t elapsed = Clock::QueryGuestTickCount() - start;
++    if (elapsed >= interval) return true;
++    constexpr LONGLONG lead =
++        5500;  // 550 microseconds, expressed in 100 ns units.
++    const double ticks =
++        double(interval - elapsed) * 10000000.0 / double(frequency);
++    if (ticks > lead) {
++      return Wait(std::clamp<LONGLONG>(LONGLONG(ticks) - lead, 1, 170000),
++                  nullptr, 25);
++    }
++    // Bound spinning even if emulated time stops. The outer loop remains
++    // responsible for interrupt timing and for handling late wakeups.
++    const auto cap =
++        std::chrono::steady_clock::now() + std::chrono::microseconds(600);
++    do {
++      YieldProcessor();
++      if (Clock::QueryGuestTickCount() - start >= interval) return true;
++    } while (std::chrono::steady_clock::now() < cap);
++    return false;
++  }
++
++ private:
++  void Disable() {
++    if (timer_) CloseHandle(timer_);
++    timer_ = nullptr;
++  }
++  HANDLE timer_ = nullptr;
++};
++
++inline bool WaitForRegister(uint32_t wait) {
++  if (wait != 0x100) return false;
++  thread_local Timer timer(true);
++  return timer.Wait(2500, WakeEvent(), 10);
++}
++}  // namespace fnr3::win_pacing
+diff --git a/src/graphics/command_processor.cpp b/src/graphics/command_processor.cpp
+--- a/src/graphics/command_processor.cpp
++++ b/src/graphics/command_processor.cpp
+@@ -36,6 +36,13 @@
+ #include <rex/stream.h>
+ #include <rex/system/kernel_state.h>
+ #include <rex/system/user_module.h>
++
++#if defined(_WIN32)
++#include "fnr3_win_pacing.h"
++REXCVAR_DEFINE_BOOL(fnr3_win_pacing, false, "GPU",
++                    "Use Windows deadline waits for guest vblank and register polling")
++    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
++#endif
+ 
+ REXCVAR_DEFINE_BOOL(vsync, true, "GPU", "Enable vertical sync");
+ 
+@@ -1085,7 +1092,12 @@
+           // User wants it fast and dangerous.
+           rex::thread::MaybeYield();
+         } else {
+-          rex::thread::Sleep(std::chrono::milliseconds(wait / 0x100));
++#if defined(_WIN32)
++          if (!REXCVAR_GET(fnr3_win_pacing) || !::fnr3::win_pacing::WaitForRegister(wait))
++#endif
++          {
++            rex::thread::Sleep(std::chrono::milliseconds(wait / 0x100));
++          }
+         }
+         rex::thread::SyncMemory();
+         ReturnFromWait();
+diff --git a/src/graphics/graphics_system.cpp b/src/graphics/graphics_system.cpp
+--- a/src/graphics/graphics_system.cpp
++++ b/src/graphics/graphics_system.cpp
+@@ -30,6 +30,11 @@
+ #include <rex/ui/graphics_provider.h>
+ #include <rex/ui/window.h>
+ #include <rex/ui/windowed_app_context.h>
++
++#if defined(_WIN32)
++#include "fnr3_win_pacing.h"
++REXCVAR_DECLARE(bool, fnr3_win_pacing);
++#endif
+ 
+ REXCVAR_DEFINE_STRING(swap_post_effect, "none", "GPU", "Swap post effect: none, fxaa, fxaa_extreme")
+     .allowed({"none", "fxaa", "fxaa_extreme"})
+@@ -157,6 +162,15 @@
+         uint64_t vsync_interval_ticks =
+             std::max(uint64_t(1), uint64_t(double(guest_tick_frequency) / refresh_rate_hz));
+         uint64_t no_vsync_interval_ticks = std::max(uint64_t(1), guest_tick_frequency / 1000);
++#if defined(_WIN32)
++        const bool use_deadline = REXCVAR_GET(fnr3_win_pacing);
++        ::fnr3::win_pacing::Timer timer(use_deadline);
++        HANDLE wake = use_deadline ? ::fnr3::win_pacing::WakeEvent() : nullptr;
++        if (use_deadline) {
++          REXLOG_INFO("FNR3 Windows pacing deadline={} notification={}", timer.available(),
++                      wake != nullptr);
++        }
++#endif
+         uint64_t last_frame_time = chrono::Clock::QueryGuestTickCount();
+         while (vsync_worker_running_) {
+           uint64_t current_time = chrono::Clock::QueryGuestTickCount();
+@@ -164,8 +178,17 @@
+               REXCVAR_GET(vsync) ? vsync_interval_ticks : no_vsync_interval_ticks;
+           while (current_time - last_frame_time >= interval_ticks) {
+             MarkVblank();
++#if defined(_WIN32)
++            if (wake) SetEvent(wake);
++#endif
+             last_frame_time += interval_ticks;
+           }
++#if defined(_WIN32)
++          if (interval_ticks == vsync_interval_ticks &&
++              timer.UntilVblank<chrono::Clock>(last_frame_time, interval_ticks, guest_tick_frequency)) {
++            continue;
++          }
++#endif
+           rex::thread::Sleep(std::chrono::milliseconds(1));
+         }
+         return 0;
