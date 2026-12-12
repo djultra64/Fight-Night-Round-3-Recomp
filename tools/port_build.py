@@ -62,6 +62,7 @@ PATCHES = (
     'rexglue-sdk-xma-late-continuation.patch',
     'rexglue-sdk-fnr3-win-pacing.patch',
     'rexglue-sdk-vulkan-fence-batches.patch',
+    'rexglue-sdk-fnr3-presentation.patch',
 )
 TARGETS = {'Linux': 'linux-amd64', 'Windows': 'win-amd64'}
 MSVC_REDISTRIBUTABLES = frozenset({
@@ -565,7 +566,7 @@ def package_port(target, output, dry_run=False):
         'Existing extracted data: ' + launch_command + ' --game-data-root <absolute path>.\n'
         'Use --prepare-only to generate private overrides without opening the game.\n'
         'The supplied prep scripts verify original asset pins; derived assets remain private.\n'
-        'OPTIONS > GRAPHICS > FRAME RATE: choose 30 FPS or 60 FPS (default).\n'
+        'OPTIONS > GRAPHICS > FRAME RATE: choose a 30 or 60 FPS cap (default 60).\n'
         'Use SAVE AND RESTART to apply a frame-rate change.\n'
         'Keep saves/settings and shader caches outside this package.\n'
         'The runtime, Xenos GPU plugin, SDL3 and ISO extractor are bundled.\n'

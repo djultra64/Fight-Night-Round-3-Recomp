@@ -23,6 +23,11 @@ int main() {
   GraphicsSettings thirty;thirty.frame_rate=30;auto f30=GraphicsFlags(thirty);
   std::map<std::string,std::string> map30(f30.begin(),f30.end());
   assert(map30.at("fnr3_native60_beta")=="false");
+  assert(flags.at("fnr3_present_fps")=="60");
+  assert(map30.at("fnr3_present_fps")=="30");
+  assert(map30.at("vsync")=="true" && flags.at("vsync")=="true");
+  assert(map30.at("host_present_from_non_ui_thread")=="false");
+  assert(flags.at("host_present_from_non_ui_thread")=="false");
   thirty.frame_rate=120;bool invalid_rate=false;try{(void)GraphicsFlags(thirty);}catch(const std::invalid_argument&){invalid_rate=true;}assert(invalid_rate);
   assert(flags.at("fullscreen") == "false");
   assert(flags.at("draw_resolution_scale_x") == "1");

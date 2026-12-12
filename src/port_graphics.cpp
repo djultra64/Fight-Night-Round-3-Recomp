@@ -47,6 +47,8 @@ void ApplyGraphicsSettings() {
   for(const auto& [name,value]:keyboard_defaults)
     if(rex::cvar::GetFlagSource(name)==rex::cvar::Source::kDefault)
       if(!rex::cvar::SetFlagByName(name,value))throw std::runtime_error("Missing keyboard input capability: "+name);
+  REXLOG_INFO("FNR3: presentation limit {} FPS, guest vsync {}",
+              rex::cvar::GetFlagByName("fnr3_present_fps"), rex::cvar::GetFlagByName("vsync"));
   REXLOG_INFO("FNR3: graphics settings, resolution {}, FXAA {}, filtering {}, gameplay {} FPS",
               settings.resolution, settings.post_effect,
               settings.texture_filter,settings.frame_rate);
