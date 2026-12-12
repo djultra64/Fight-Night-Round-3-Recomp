@@ -19,10 +19,14 @@ VOLUME_HOOKS = {
     '8252F0D8': ('033b86c539ca75f7ac2cc6ef8afc56a018a75c90cd856cb5811e91415b2c6b60',
                  '8252F224', 'StoreColors'),
 }
-# Pin the predicate owner, worker, notification and waiter together. The
-# register carrying the request is live only at the identified call site.
+# Pin the predicate owners, worker, notification and waiter together. The
+# register carrying the request is live only at the identified call sites.
+# The fourth caller of the waiter is the worker's own queue wait (8235F70C).
+IO_WAIT_CALLERS = ('8235EA2C', '8235E99C', '8235EABC')
 IO_WAIT_PROTOCOL = {
     '8235E928': '5b2d9dfdd0e4d8c9df233ac423165c078836d5e3f5008d905258ee97b6d5c1b4',
+    '8235E9C8': '983cf182be0680065e251eef16b3e0463995ee3bf6f1a86a80025b48131520f7',
+    '8235EA58': '824c03dcf8b265079c6e27bea89d4993e31e9202e509f93b59dce68575d5d0c5',
     '8235F620': '54db7bffeea2c5c84a31e2bc8f0369a5e428dec0db027c08db643323e9f926af',
     '8238C2E0': '97cfee08ac58fdd4e49941b5963901fbaf59699ea5c2d3fcbda1ebcbc7fad5e5',
     '8238C190': '597451d51e553a2559db14a760322345a1d900a750d7d782660f8b8478a65be3',
@@ -94,8 +98,9 @@ def patch_io_wait(body):
     # atomic waiter count used by the notifier. A pending request will be
     # registered before the notifier can inspect the count.
     prologue = '\tREX_FUNC_PROLOGUE();\n'
+    callers = ' || '.join(f'ctx.lr == 0x{address}' for address in IO_WAIT_CALLERS)
     body = replace_exact(body, prologue, prologue +
-                         '\tconst bool fnr3_io_wait = ctx.lr == 0x8235E99C;\n')
+                         f'\tconst bool fnr3_io_wait = {callers};\n')
     lock = '\tREX_ENTER_GLOBAL_LOCK();\n'
     load = '\t// lwarx r11,0,r31\n'
     # No waiter has been added. Leave the outer mutex owned by the caller,

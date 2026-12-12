@@ -12,10 +12,20 @@ spec.loader.exec_module(native60)
 
 class TransformTests(unittest.TestCase):
     def test_io_wait_pins_both_sides_of_protocol(self):
-        for address in ('8235E928', '8235F620', '8238C2E0', '8238C190'):
+        for address in ('8235E928', '8235E9C8', '8235EA58', '8235F620', '8238C2E0', '8238C190'):
             self.assertIn(address, native60.TARGETS)
             with self.assertRaisesRegex(ValueError, 'unexpected original'):
                 native60.patch_function(address, f'DEFINE_REX_FUNC(sub_{address}) {{\n}}')
+
+    def test_io_wait_covers_every_request_consumer_only(self):
+        patched = native60.patch_io_wait(
+            '\tREX_FUNC_PROLOGUE();\n\tREX_ENTER_GLOBAL_LOCK();\n\t// lwarx r11,0,r31\n')
+        gate = next(line for line in patched.splitlines() if 'const bool fnr3_io_wait' in line)
+        for consumer in ('8235EA2C', '8235E99C', '8235EABC'):
+            self.assertIn(f'ctx.lr == 0x{consumer}', gate)
+        self.assertEqual(gate.count('ctx.lr =='), 3)
+        # The worker waits for queue entries, not for a request in r28.
+        self.assertNotIn('8235F70C', gate)
 
     def test_io_wait_guards_the_count_under_lock(self):
         lock = '\tREX_ENTER_GLOBAL_LOCK();\n'
