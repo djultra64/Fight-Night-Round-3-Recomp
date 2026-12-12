@@ -11,6 +11,14 @@ spec.loader.exec_module(native60)
 
 
 class TransformTests(unittest.TestCase):
+    def test_editor_mesh_fails_closed_on_generator_change(self):
+        self.assertIn('821EFB18', native60.TARGETS)
+        for body in ('', 'DEFINE_REX_FUNC(sub_821EFB18) {\\n}'):
+            with self.assertRaisesRegex(ValueError, 'unexpected original'):
+                native60.patch_function('821EFB18', body)
+        with self.assertRaisesRegex(ValueError, 'already patched'):
+            native60.patch_function('821EFB18', 'fnr3_vertices')
+
     def test_geometry_domain_repair_requires_the_exact_original_call(self):
         self.assertIn('82224770', native60.TARGETS)
         call = '\tctx.lr = 0x82224A84;\n\tsub_826F92D8(ctx, base);'

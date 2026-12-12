@@ -5,10 +5,11 @@ Never modifies its input. Output contains generated game code and stays private.
 Every invocation starts from original generated code; patched input is rejected.
 """
 import argparse
+import hashlib
 from pathlib import Path
 import re
 
-TARGETS = ('8226E838', '82265A20', '82223260', '821A3D78', '821A3E58', '822552E8',
+TARGETS = ('821EFB18', '8226E838', '82265A20', '82223260', '821A3D78', '821A3E58', '822552E8',
            '82315B70', '823042B0', '8240A628', '82248450', '82236220', '82224770')
 FUNCTION = re.compile(r'^DEFINE_REX_FUNC\(sub_([0-9A-F]{8})\) \{', re.MULTILINE)
 
@@ -25,9 +26,55 @@ def before_epilogue(body, call, stack_size):
     return replace_exact(body, marker, '\t' + call + ';\n' + marker)
 
 
+def verify_original(address, body, digest):
+    # Validate the complete function, independently of unit ordering and line endings.
+    original, end, _ = body.partition('\n}')
+    if not end or hashlib.sha256((original + end).encode()).hexdigest() != digest:
+        raise ValueError(f'{address}: unexpected original code, review the fast path')
+
+
+def patch_editor_mesh(body):
+    verify_original('821EFB18', body,
+                    '687324cd257f4915eb534d3a8efb09f09a47ca7ed94bd2713625e6785650c842')
+    prologue = '\tREX_FUNC_PROLOGUE();\n'
+    body = replace_exact(body, prologue, prologue + """
+    fnr3::port::mesh::Set fnr3_vertices;
+    const bool fnr3_editor = ctx.lr == 0x8222914C;
+    bool fnr3_indexed = false;
+""")
+    # The original makes two passes. Re-read the list after allocation and
+    # check that no output can overlap it before using the second snapshot.
+    for outer, inner, count, mask, first, triangles in (
+            ('821EFC14', '821EFC6C', 9, 8, 7, '0u'),
+            ('821EFD04', '821EFD5C', 8, 7, 9, 'ctx.r30.u32')):
+        start = 'loc_' + outer + ':'
+        body = replace_exact(body, start, f"""
+    fnr3_indexed = fnr3_editor && fnr3::port::mesh::Set::Eligible(
+        ctx.r23.u32, ctx.r24.u32, ctx.r1.u32, ctx.r28.u32, ctx.r29.u32, {triangles});
+    if (fnr3_indexed) {{
+      fnr3_vertices.Build(ctx.r23.u32, ctx.r24.u32,
+          [&](uint32_t addr) -> uint32_t {{ return REX_LOAD_U32(addr); }});
+    }}
+""" + start)
+        loop = 'loc_' + inner + ':'
+        body = replace_exact(body, loop, f"""
+    // Repeating the last OR cannot change a membership bit. Execute the
+    // final iteration normally to retain the original registers and flags.
+    if (fnr3_indexed && ctx.r{first}.u32 < 65535 && ctx.r5.u32 < 65535 &&
+        ctx.r6.u32 < 65535) {{
+      ctx.r{mask}.u64 = fnr3_vertices.Mask(ctx.r{first}.u32, ctx.r5.u32, ctx.r6.u32);
+      ctx.r10.u64 += 4 * (ctx.r24.u32 - 1);
+      ctx.r{count}.u64 = 1;
+    }}
+""" + loop)
+    return body
+
+
 def patch_function(address, body):
     if 'Fnr3' in body or 'fnr3_' in body:
         raise ValueError(f'{address}: input already patched or instrumented; regenerate original code')
+    if address == '821EFB18':
+        return patch_editor_mesh(body)
     if address == '82224770':
         # Float-normalized collision planes can self-dot one ULP above 1.
         # acos then returns NaN, so duplicate planes fill the fixed local group
@@ -155,6 +202,8 @@ def transform(source, output):
                 text = text[:start] + patch_function(address, text[start:end]) + text[end:]
             except ValueError as error:
                 raise ValueError(f'{name} / {address}: {error}') from error
+        if any(address == '821EFB18' for address, *_ in functions):
+            text = '#include "port_vertex_set.h"\n' + text
         transformed[name] = '#include "port_timing.h"\n#include "port_resolution.h"\n' + text
     output.mkdir(parents=True, exist_ok=True)
     for name, text in transformed.items():
