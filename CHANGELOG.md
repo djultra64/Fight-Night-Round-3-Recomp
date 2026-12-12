@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.6-rc1
+
+- Reduce repeated vertex searches and color conversion work in the Career editor.
+- Recheck I/O completion before three waits and split large Windows Vulkan fence waits.
+- Correct the placement of loading artwork and animation. Add optional Windows frame pacing.
+- Private candidate for testing. [Coverage and unresolved issues](docs/beta/release-notes-1.0.6-rc1.md).
+
 ## 1.0.5
 
 - Fix rounded collision-plane cosines overflowing local grouping arrays during the reproduced Dodge / Mickey Ward career load.

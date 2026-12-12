@@ -3,6 +3,7 @@ import importlib.util
 from pathlib import Path
 import struct
 import re
+import shutil
 import sys
 import tempfile
 import unittest
@@ -12,6 +13,14 @@ spec = importlib.util.spec_from_file_location('frontend_overrides', ROOT / 'tool
 m = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = m
 spec.loader.exec_module(m)
+
+
+def copy_frontend_inputs(data):
+    """Use a private fixture without requiring Windows symlink privileges."""
+    for name in {**m.SOURCE_HASHES, **m.SIBLING_HASHES}:
+        target = data / Path(name).relative_to('assets')
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / name, target)
 
 
 def archive():
@@ -459,11 +468,11 @@ class FrontendOverrides(unittest.TestCase):
     def test_stale_localization_rejected_before_any_override_write(self):
         with tempfile.TemporaryDirectory() as directory:
             base=Path(directory);source=base/'data';destination=base/'overrides'
-            for name in {**m.SOURCE_HASHES,**m.SIBLING_HASHES}:
-                target=source/Path(name).relative_to('assets');target.parent.mkdir(parents=True,exist_ok=True)
-                if name==m.LOCALIZATION:
-                    damaged=bytearray((ROOT/name).read_bytes());damaged[-1]^=1;target.write_bytes(damaged)
-                else:target.symlink_to(ROOT/name)
+            copy_frontend_inputs(source)
+            target = source / Path(m.LOCALIZATION).relative_to('assets')
+            damaged = bytearray(target.read_bytes())
+            damaged[-1] ^= 1
+            target.write_bytes(damaged)
             with self.assertRaisesRegex(ValueError,'SHA256'):m.generate(ROOT,destination,source)
             self.assertFalse(destination.exists())
 
@@ -475,8 +484,7 @@ class FrontendOverrides(unittest.TestCase):
             base = Path(directory)
             data = base / 'original game data'
             data.mkdir()
-            (data / 'gui').symlink_to(ROOT / 'assets/gui', target_is_directory=True)
-            (data / 'locale').symlink_to(ROOT / 'assets/locale', target_is_directory=True)
+            copy_frontend_inputs(data)
             manifest = m.generate(base / 'unrelated workspace', base / 'overrides', data)
             self.assertEqual(len(manifest['overrides']), 4)
             self.assertTrue((base / 'overrides/manifest.json').is_file())
