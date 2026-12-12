@@ -87,6 +87,12 @@ int main(int argc,char**argv){try{
   Check(Equal(c,original),"primitive context changed");
   for(const auto& [address,value]:before)Check(memory[address]==value,"primitive source or render state changed");
   Check(Fnr3EnginePrimitiveScale(base)==std::array<float,2>{1.f,1.f},"UI primitive scope leaked");
+  const auto authored=mode=="primitive_no_target"||mode=="primitive_nonortho"||mode=="720_primitive"?1.f:
+                      mode=="900_primitive"?1.25f:1.5f;
+  for(uint32_t caller:{0x82316334u,0x82315744u})
+    Check(Fnr3EnginePrimitiveScale(base,caller)==std::array<float,2>{authored,authored},"loading artwork scale");
+  for(uint32_t caller:{0x82315ACCu,0x82315730u,0x822185ECu})
+    Check(Fnr3EnginePrimitiveScale(base,caller)==std::array<float,2>{1.f,1.f},"intermediate or native quad rescaled");
  } else if(mode.starts_with("font")||mode=="720_font"){
   Write32(0x8280F24C,0x4000);Write32(0x4000+108,mode=="font_nonortho"?1:2);memory[0x2000+92]=mode=="font_3d"?3:0;
   for(unsigned i=0;i<16;++i)Float(0x3050+i*4,float(i+1));

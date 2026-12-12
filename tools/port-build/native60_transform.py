@@ -112,7 +112,7 @@ def patch_function(address, body):
             '\t\tctx.f1.f64 = -1.0;\n' + call)
     if address == '82236220':
         body = replace_exact(body, '\tREX_FUNC_PROLOGUE();',
-            '\tREX_FUNC_PROLOGUE();\n\tconst auto fnr3_scale = Fnr3EnginePrimitiveScale(base);')
+            '\tREX_FUNC_PROLOGUE();\n\tconst auto fnr3_scale = Fnr3EnginePrimitiveScale(base, ctx.lr);')
         # Scale final positions only: shared geometry, offsets, UVs and Z stay intact.
         body = replace_exact(body, '\t// beq cr6,0x82236448',
             '\tctx.f0.f64 = double(float(ctx.f0.f64 * fnr3_scale[0]));\n'

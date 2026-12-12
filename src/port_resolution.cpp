@@ -107,10 +107,12 @@ extern "C" void sub_821D51C8(PPCContext& ctx,uint8_t* base) {
   __imp__sub_821D51C8(ctx,base);
 }
 
-// Scale primitives owned by the authored UI tree. Direct engine primitives
-// (including transitions constructed with native dimensions) keep their units.
-std::array<float, 2> Fnr3EnginePrimitiveScale(uint8_t* base) {
-  if(!ui_primitive_depth) return {1.f,1.f};
+// The loading screen draws its authored background and animated icon outside
+// the UI tree. The subsequent 0x82315730 draw reuses the rendered background
+// at native dimensions. Scaling that draw again would crop the artwork.
+std::array<float, 2> Fnr3EnginePrimitiveScale(uint8_t* base, uint32_t caller) {
+  const bool loading_art = caller == 0x82316334u || caller == 0x82315744u;
+  if(!ui_primitive_depth && !loading_art) return {1.f,1.f};
   const uint32_t desc=REX_LOAD_U32(0x8280F24C);
   if(!desc || REX_LOAD_U32(desc+108)!=2) return {1.f,1.f};
   return {float(ActiveCanvas().GuestWidth())/1280.f,
