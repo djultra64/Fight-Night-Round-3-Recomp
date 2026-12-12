@@ -13,13 +13,14 @@ ROOT=Path(__file__).resolve().parents[1]
 class NativeCanvasHelpers(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        compiler=shutil.which('clang-cl')
-        if not compiler:raise unittest.SkipTest('Native clang-cl required')
+        compiler=shutil.which('clang-cl') or shutil.which('clang')
+        if not compiler:raise unittest.SkipTest('Native Clang required')
+        driver=[compiler] if Path(compiler).stem.lower()=='clang-cl' else [compiler,'--driver-mode=cl']
         cls.directory=tempfile.TemporaryDirectory(prefix='fnr3-canvas-')
         cls.addClassCleanup(cls.directory.cleanup)
         home=Path(cls.directory.name);source,includes=generate(ROOT,home)
         cls.executable=home/'canvas.exe'
-        subprocess.run([compiler,'/std:c++latest','/EHsc','/O2','/MD','/I'+str(includes),'/I'+str(ROOT/'src'),str(source),'/Fe:'+str(cls.executable)],cwd=home,check=True,capture_output=True,text=True,timeout=120)
+        subprocess.run([*driver,'/std:c++latest','/EHsc','/O2','/MD','/I'+str(includes),'/I'+str(ROOT/'src'),str(source),'/Fe:'+str(cls.executable)],cwd=home,check=True,capture_output=True,text=True,timeout=120)
     def contract(self,mode):
         p=subprocess.run([self.executable,mode],capture_output=True,text=True,timeout=10)
         self.assertEqual(p.returncode,0,p.stdout+p.stderr)

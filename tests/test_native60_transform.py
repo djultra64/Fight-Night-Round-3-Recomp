@@ -171,6 +171,7 @@ class NativeCanvasTransforms(unittest.TestCase):
               '\t// fcmpu cr6,f0,f12\n')
         patched=native60.patch_function('82236220',body)
         self.assertEqual(patched.count('Fnr3EnginePrimitiveScale'),1)
+        self.assertIn('Fnr3EnginePrimitiveScale(base, ctx.lr)',patched)
         self.assertIn('ctx.f0.f64 * fnr3_scale[0]',patched)
         self.assertIn('ctx.f13.f64 * fnr3_scale[1]',patched)
         self.assertIn('ctx.f13.f64 * fnr3_scale[0]',patched)
