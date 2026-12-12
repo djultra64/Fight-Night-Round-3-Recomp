@@ -19,6 +19,12 @@ class TransformTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'already patched'):
             native60.patch_function('821EFB18', 'fnr3_vertices')
 
+    def test_volume_requires_exact_loop_and_callback(self):
+        for address in ('822499A0', '82522AB8', '8252DD70', '8252F0D8'):
+            self.assertIn(address, native60.TARGETS)
+            with self.assertRaisesRegex(ValueError, 'unexpected original'):
+                native60.patch_function(address, 'loc_82522DF0:')
+
     def test_geometry_domain_repair_requires_the_exact_original_call(self):
         self.assertIn('82224770', native60.TARGETS)
         call = '\tctx.lr = 0x82224A84;\n\tsub_826F92D8(ctx, base);'
