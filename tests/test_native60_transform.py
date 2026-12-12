@@ -11,6 +11,27 @@ spec.loader.exec_module(native60)
 
 
 class TransformTests(unittest.TestCase):
+    def test_io_wait_pins_both_sides_of_protocol(self):
+        for address in ('8235E928', '8235F620', '8238C2E0', '8238C190'):
+            self.assertIn(address, native60.TARGETS)
+            with self.assertRaisesRegex(ValueError, 'unexpected original'):
+                native60.patch_function(address, f'DEFINE_REX_FUNC(sub_{address}) {{\n}}')
+
+    def test_io_wait_guards_the_count_under_lock(self):
+        lock = '\tREX_ENTER_GLOBAL_LOCK();\n'
+        load = '\t// lwarx r11,0,r31\n'
+        source = '\tREX_FUNC_PROLOGUE();\n' + lock + load
+        patched = native60.patch_io_wait(source)
+        order = ('ctx.lr == 0x8235E99C', lock, 'fnr3_io_wait && REX_LOAD_U32(ctx.r28.u32 + 4) != 0',
+                 'ctx.msr =', 'REX_LEAVE_GLOBAL_LOCK();', 'ctx.r3.s64 = 0;',
+                 'goto loc_8238C2D4;', load)
+        positions = [patched.index(token) for token in order]
+        self.assertEqual(positions, sorted(positions))
+        self.assertNotIn('REX_STORE', patched)
+        for invalid in (source + lock + load, source.replace(lock, ''), source.replace(load, '')):
+            with self.assertRaises(ValueError):
+                native60.patch_io_wait(invalid)
+
     def test_editor_mesh_fails_closed_on_generator_change(self):
         self.assertIn('821EFB18', native60.TARGETS)
         for body in ('', 'DEFINE_REX_FUNC(sub_821EFB18) {\\n}'):
