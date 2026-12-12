@@ -29,6 +29,8 @@ set(FNR3_SOURCES
 # does this automatically). Unit names are discovered rather than hardcoded.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(fnr3_timing_transform "${CMAKE_CURRENT_SOURCE_DIR}/tools/port-build/native60_transform.py")
+# The transform selects which original translation units CMake replaces.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${fnr3_timing_transform}")
 if(REXGLUE_ENTRYPOINT_GENERATED_SOURCES)
     execute_process(
         COMMAND "${Python3_EXECUTABLE}" "${fnr3_timing_transform}"
