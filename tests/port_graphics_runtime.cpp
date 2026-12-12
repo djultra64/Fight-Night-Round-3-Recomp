@@ -8,7 +8,8 @@
 #include <iostream>
 #include <rex/cvar.h>
 #include <rex/system/gpu_plugin.h>
-int main(int argc, char **argv) {
+#include "sdk_test_main.h"
+static void RunSdkTest(int argc, char **argv) {
   rex::cvar::Init(argc, argv);
   auto gpu = rex::system::LoadGpuPlugin("xenos", "vulkan");
   assert(gpu);
@@ -20,6 +21,8 @@ int main(int argc, char **argv) {
   const auto dpad_source = rex::cvar::GetFlagSource("keybind_dpad_up");
   const auto dpad_value = rex::cvar::GetFlagByName("keybind_dpad_up");
   fnr3::port::ApplyGraphicsSettings();
+  assert(rex::cvar::GetFlagByName("fnr3_native60_beta") ==
+         (rex::cvar::GetFlagByName("fnr3_frame_rate") == "60" ? "true" : "false"));
   assert(rex::cvar::GetFlagByName("fnr3_present_fps") == rex::cvar::GetFlagByName("fnr3_frame_rate"));
   assert(rex::cvar::GetFlagByName("host_present_from_non_ui_thread") == "false");
   assert(!gpu->provider() && !gpu->presenter() && !gpu->has_presentation());
