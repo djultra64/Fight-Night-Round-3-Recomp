@@ -60,6 +60,7 @@ PATCHES = (
     'rexglue-sdk-vulkan-dynamic-attachment-dependency.patch',
     'rexglue-sdk-vulkan-vertex-residency.patch',
     'rexglue-sdk-xma-late-continuation.patch',
+    'rexglue-sdk-fnr3-win-pacing.patch',
 )
 TARGETS = {'Linux': 'linux-amd64', 'Windows': 'win-amd64'}
 MSVC_REDISTRIBUTABLES = frozenset({
