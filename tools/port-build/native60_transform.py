@@ -19,7 +19,15 @@ VOLUME_HOOKS = {
     '8252F0D8': ('033b86c539ca75f7ac2cc6ef8afc56a018a75c90cd856cb5811e91415b2c6b60',
                  '8252F224', 'StoreColors'),
 }
-TARGETS = (*VOLUME_HOOKS, '821EFB18', '8226E838', '82265A20', '82223260', '821A3D78', '821A3E58', '822552E8',
+# Pin the predicate owner, worker, notification and waiter together. The
+# register carrying the request is live only at the identified call site.
+IO_WAIT_PROTOCOL = {
+    '8235E928': '5b2d9dfdd0e4d8c9df233ac423165c078836d5e3f5008d905258ee97b6d5c1b4',
+    '8235F620': '54db7bffeea2c5c84a31e2bc8f0369a5e428dec0db027c08db643323e9f926af',
+    '8238C2E0': '97cfee08ac58fdd4e49941b5963901fbaf59699ea5c2d3fcbda1ebcbc7fad5e5',
+    '8238C190': '597451d51e553a2559db14a760322345a1d900a750d7d782660f8b8478a65be3',
+}
+TARGETS = (*IO_WAIT_PROTOCOL, *VOLUME_HOOKS, '821EFB18', '8226E838', '82265A20', '82223260', '821A3D78', '821A3E58', '822552E8',
            '82315B70', '823042B0', '8240A628', '82248450', '82236220', '82224770')
 FUNCTION = re.compile(r'^DEFINE_REX_FUNC\(sub_([0-9A-F]{8})\) \{', re.MULTILINE)
 
@@ -80,9 +88,35 @@ def patch_editor_mesh(body):
     return body
 
 
+def patch_io_wait(body):
+    # The completion worker publishes request+4 and signals without taking
+    # the caller's outer mutex. Recheck inside the same global region as the
+    # atomic waiter count used by the notifier. A pending request will be
+    # registered before the notifier can inspect the count.
+    prologue = '\tREX_FUNC_PROLOGUE();\n'
+    body = replace_exact(body, prologue, prologue +
+                         '\tconst bool fnr3_io_wait = ctx.lr == 0x8235E99C;\n')
+    lock = '\tREX_ENTER_GLOBAL_LOCK();\n'
+    load = '\t// lwarx r11,0,r31\n'
+    # No waiter has been added. Leave the outer mutex owned by the caller,
+    # restore the interrupt mask and use the original register epilogue.
+    return replace_exact(body, lock + load, lock + """
+    if (fnr3_io_wait && REX_LOAD_U32(ctx.r28.u32 + 4) != 0) {
+        std::atomic_thread_fence(std::memory_order_seq_cst);
+        ctx.msr = (ctx.r10.u32 & 0x8020) | (ctx.msr & ~0x8020);
+        REX_LEAVE_GLOBAL_LOCK();
+        ctx.r3.s64 = 0;
+        goto loc_8238C2D4;
+    }
+""" + load)
+
+
 def patch_function(address, body):
     if 'Fnr3' in body or 'fnr3_' in body:
         raise ValueError(f'{address}: input already patched or instrumented; regenerate original code')
+    if address in IO_WAIT_PROTOCOL:
+        verify_original(address, body, IO_WAIT_PROTOCOL[address])
+        return patch_io_wait(body) if address == '8238C190' else body
     if address in VOLUME_HOOKS:
         digest, label, function = VOLUME_HOOKS[address]
         verify_original(address, body, digest)
