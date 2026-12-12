@@ -2,9 +2,9 @@
 
 # Fight Night Round 3 Recomp
 
-**Version 1.0.5 · Project work by [djultra64](https://github.com/djultra64)**
+**Version 1.0.6 · Project work by [djultra64](https://github.com/djultra64)**
 
-Version 1.0.5 fixes a reproduced crash loading the Dodge / Mickey Ward career fight and an additional native-1080p asset-allocation failure, while preserving the selected internal resolution. See the [1.0.5 release notes](docs/beta/release-notes-1.0.5.md).
+Version 1.0.6 applies the 30 or 60 FPS selection to Vulkan presentation on high-refresh displays. See the [release notes](docs/beta/release-notes-1.0.6.md).
 
 An unofficial PC recompilation of Fight Night Round 3 for Xbox 360, built with ReXGlue and the Xenos renderer: Vulkan on Linux and Windows. Version 1.0 brings native 60 FPS gameplay while preserving the original gameplay speed, with configurable resolution and a native settings interface.
 
@@ -12,7 +12,7 @@ You must supply your own supported USA game data. No disc images, XEX executable
 
 ## Release status
 
-Version 1.0.5 is a regular release with Linux and Windows Vulkan runtime packages and source build support. Intermittent loading, text and audio issues remain; complete game compatibility and uninterrupted play are not guaranteed.
+The Windows and Linux packages use Vulkan. Some loading, text and audio issues remain. See [known issues](docs/beta/known-issues.md) for details.
 
 Read the [known issues](docs/beta/known-issues.md) before installing. Downloads are available through [GitHub Releases](https://github.com/djultra64/Fight-Night-Round-3-Recomp/releases).
 
@@ -25,7 +25,13 @@ Read the [known issues](docs/beta/known-issues.md) before installing. Downloads 
 
 These are planned areas of work; online play is not currently supported.
 
-## New in 1.0.5
+## New in 1.0.6
+
+- **OPTIONS → GRAPHICS → FRAME RATE** limits output to 30 or 60 FPS. Select **SAVE AND RESTART** to apply a change. Empty achievement notifications no longer redraw the same frame continuously.
+- Windows uses high-resolution waits by default. The game keeps its own timing when the monitor refreshes faster.
+- Career preview work, loading waits, artwork placement and Windows Vulkan fence handling have also been updated.
+
+## Previous improvements in 1.0.5
 
 - Repair collision-plane roundoff that could overflow the guest stack while loading the Dodge / Mickey Ward career fight ([issue #2](https://github.com/djultra64/Fight-Night-Round-3-Recomp/issues/2)).
 - Return 13 MiB of unused native-1080p canvas reservation to the asset heap, preventing the reproduced trainer-texture allocation failure without reducing internal resolution.
@@ -60,7 +66,7 @@ Thanks to **fransisigoswho** for reporting the startup, missing rendering and de
 - Automatic prompts for the last active device, Xbox/PlayStation/Nintendo Switch families, manual family selection, and 14 optional action bindings.
 - Local preparation of the native frontend and controller glyphs from verified user-owned assets.
 
-Each preset matches its internal rendering resolution: 720p = 1280×720, 900p = 1600×900, 1080p = 1920×1080, 1440p = 2560×1440, 1800p = 3200×1800 and 2160p = 3840×2160. Original MSAA is shown as read-only.
+The 720p, 900p and 1080p presets use native game canvases. The 1440p, 1800p and 2160p presets retain integer draw scaling from a lower base canvas. Original MSAA is read-only.
 
 Gameplay advances at the selected 30 or 60 FPS cadence with phase-specific timing; intros retain their stock 30 FPS cadence. Crowd animation uses fractional advancement, and replays use elapsed time to preserve their slow-motion behavior.
 
@@ -68,7 +74,7 @@ A steady 60 FPS requires enough CPU/GPU headroom. Cached pipeline prewarming red
 
 ## Get started
 
-[Download version 1.0.5](https://github.com/djultra64/Fight-Night-Round-3-Recomp/releases/tag/v1.0.5): choose the Linux archive or Windows ZIP, extract it into a new folder, then run the supplied launcher.
+[Download the latest release](https://github.com/djultra64/Fight-Night-Round-3-Recomp/releases/latest). Choose the Linux archive or Windows ZIP, extract it into a new folder, then run the supplied launcher.
 
 Linux:
 
@@ -111,6 +117,7 @@ PRs and forks improving frame pacing, performance or correct higher frame rates 
 - [Controls and controller prompts](docs/beta/controls.md)
 - [Known issues](docs/beta/known-issues.md)
 - [Troubleshooting](docs/beta/troubleshooting.md)
+- [Version 1.0.6 release notes](docs/beta/release-notes-1.0.6.md)
 - [Version 1.0.5 release notes](docs/beta/release-notes-1.0.5.md)
 - [Version 1.0.3 release notes](docs/beta/release-notes-1.0.3.md)
 - [Version 1.0.2 release notes](docs/beta/release-notes-1.0.2.md)

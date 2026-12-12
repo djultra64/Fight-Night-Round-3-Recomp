@@ -1,6 +1,6 @@
 # Installation and first launch
 
-Download the Linux archive or Windows ZIP from [GitHub Releases](https://github.com/djultra64/Fight-Night-Round-3-Recomp/releases/tag/v1.0.5). See the [build guide](building.md) for Linux and Windows source builds.
+Download the Linux archive or Windows ZIP from [GitHub Releases](https://github.com/djultra64/Fight-Night-Round-3-Recomp/releases/latest). See the [build guide](building.md) for Linux and Windows source builds.
 
 ## What you need
 
@@ -82,7 +82,7 @@ On Windows, the default extracted-data directory is `%LOCALAPPDATA%\fnr3\user\ga
 
 ## Settings and updates
 
-Open **OPTIONS → GRAPHICS**. Choose resolution, fullscreen, FXAA, texture filtering, controller family and action bindings. **SAVE** persists settings; **SAVE AND RESTART** applies them through the launcher. Returning without saving discards pending edits. Use the native footer's return action; there is no separate Back row.
+Open **OPTIONS → GRAPHICS**. Choose resolution, fullscreen, FXAA, texture filtering, frame rate, controller family and action bindings. Select **FRAME RATE** to cap Vulkan output at 30 or 60 FPS. **SAVE** stores your choices. **SAVE AND RESTART** applies them through the launcher. The display can stay at its own refresh rate. Returning without saving discards pending edits. Use the native footer's return action; there is no separate Back row.
 
 Linux user data defaults to `~/.local/share/fnr3` and cache to `~/.cache/fnr3`, honoring `XDG_DATA_HOME` and `XDG_CACHE_HOME`. Windows defaults to `%LOCALAPPDATA%\fnr3\user` and `%LOCALAPPDATA%\fnr3\cache`. `--user-data-root` and `--cache-root` allow custom locations. Saves and settings live outside the package; back them up before an update.
 

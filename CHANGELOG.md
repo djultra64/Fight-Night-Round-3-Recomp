@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.6
+
+- Apply the selected 30 or 60 FPS limit to Vulkan output on Windows and Linux. Stop idle achievement notifications from continuously presenting an unchanged frame.
+- Use the Windows high-resolution timer and register notifications by default. The previous wait path remains available.
+- Include the Career preview, loading, fence and artwork fixes from the private candidate. See the [release notes](docs/beta/release-notes-1.0.6.md).
+
 ## 1.0.6-rc1
 
 - Reduce repeated vertex searches and color conversion work in the Career editor.
