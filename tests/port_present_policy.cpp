@@ -28,6 +28,16 @@ int main() {
       auto due=p.Next(t,hz);
       assert(due==t);
     }
+    // Avoid a timer wakeup for a game frame that is just under a millisecond
+    // early. The next deadline stays on the same grid, even under a burst.
+    p={};
+    assert(p.Next(sec,hz)==sec);
+    auto early=sec+sec/hz-720'000;
+    assert(p.Next(early,hz)==early);
+    assert(p.Next(early+1,hz)==sec+2*(sec/hz));
+    assert(p.Next(early+2,0)==early+2);
+    assert(p.Next(sec*2,hz)==sec*2);
+    assert(p.Next(sec*2+1,hz==30 ? 60 : 30)==sec*2+1);
     // After a pause the next image must show immediately. No catch-up paints.
     uint64_t late=sec*999;
     assert(p.Next(late,hz)==late);

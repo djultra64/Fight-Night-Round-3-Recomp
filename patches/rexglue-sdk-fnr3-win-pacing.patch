@@ -112,7 +112,7 @@ diff --git a/src/graphics/command_processor.cpp b/src/graphics/command_processor
 +
 +#if defined(_WIN32)
 +#include "fnr3_win_pacing.h"
-+REXCVAR_DEFINE_BOOL(fnr3_win_pacing, false, "GPU",
++REXCVAR_DEFINE_BOOL(fnr3_win_pacing, true, "GPU",
 +                    "Use Windows deadline waits for guest vblank and register polling")
 +    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
 +#endif

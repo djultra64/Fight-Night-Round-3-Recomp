@@ -2,7 +2,7 @@ diff --git a/include/rex/ui/fnr3_present_policy.h b/include/rex/ui/fnr3_present_
 new file mode 100644
 --- /dev/null
 +++ b/include/rex/ui/fnr3_present_policy.h
-@@ -0,0 +1,29 @@
+@@ -0,0 +1,33 @@
 +// FNR3 host paint deadlines. Work by djultra64.
 +#pragma once
 +#include <cstdint>
@@ -24,7 +24,11 @@ new file mode 100644
 +    }
 +    const uint64_t due = next_;
 +    next_ += period;
-+    return due > now ? due : now;
++    // Guest ticks have sub-millisecond jitter. Avoid a second timer wake
++    // when already on pace. Keep the original deadline for the next paint,
++    // so many slightly early frames cannot increase the sustained rate.
++    constexpr uint64_t kWakeMargin = 1'000'000;
++    return due > now && due - now > kWakeMargin ? due : now;
 +  }
 +
 + private:
