@@ -9,7 +9,17 @@ import hashlib
 from pathlib import Path
 import re
 
-TARGETS = ('821EFB18', '8226E838', '82265A20', '82223260', '821A3D78', '821A3E58', '822552E8',
+# Validate the callback even though its original implementation is retained.
+VOLUME_HOOKS = {
+    '822499A0': ('8c9bf2d7a18c032f441926903d3336b43343fdcddd99d3338911c8fd8c697489', None, None),
+    '82522AB8': ('db3b00d27d466c13863808e075950689db71905ec4c447619b3831eb7ce84965',
+                 '82522DF0', 'ReadColors'),
+    '8252DD70': ('9c66b4b866ebc0fdb86403df724492e7d65b90f8100164e9a7ed91a652ca6936',
+                 '8252E218', 'ClampColors'),
+    '8252F0D8': ('033b86c539ca75f7ac2cc6ef8afc56a018a75c90cd856cb5811e91415b2c6b60',
+                 '8252F224', 'StoreColors'),
+}
+TARGETS = (*VOLUME_HOOKS, '821EFB18', '8226E838', '82265A20', '82223260', '821A3D78', '821A3E58', '822552E8',
            '82315B70', '823042B0', '8240A628', '82248450', '82236220', '82224770')
 FUNCTION = re.compile(r'^DEFINE_REX_FUNC\(sub_([0-9A-F]{8})\) \{', re.MULTILINE)
 
@@ -73,6 +83,19 @@ def patch_editor_mesh(body):
 def patch_function(address, body):
     if 'Fnr3' in body or 'fnr3_' in body:
         raise ValueError(f'{address}: input already patched or instrumented; regenerate original code')
+    if address in VOLUME_HOOKS:
+        digest, label, function = VOLUME_HOOKS[address]
+        verify_original(address, body, digest)
+        if not function:
+            return body
+        marker = f'loc_{label}:'
+        # The address helpers preserve the platform-specific physical offset.
+        call = f'    fnr3::port::volume::{function}(ctx,\n'
+        if function == 'ReadColors':
+            call += '        [&](uint32_t a) -> uint8_t { return REX_LOAD_U8(a); },\n'
+        call += ('        [&](uint32_t a) -> uint32_t { return REX_LOAD_U32(a); },\n'
+                 '        [&](uint32_t a, uint32_t v) { REX_STORE_U32(a, v); });\n')
+        return replace_exact(body, marker, call + marker)
     if address == '821EFB18':
         return patch_editor_mesh(body)
     if address == '82224770':
@@ -204,6 +227,8 @@ def transform(source, output):
                 raise ValueError(f'{name} / {address}: {error}') from error
         if any(address == '821EFB18' for address, *_ in functions):
             text = '#include "port_vertex_set.h"\n' + text
+        if any(address in VOLUME_HOOKS for address, *_ in functions):
+            text = '#include "port_career_native.h"\n' + text
         transformed[name] = '#include "port_timing.h"\n#include "port_resolution.h"\n' + text
     output.mkdir(parents=True, exist_ok=True)
     for name, text in transformed.items():
