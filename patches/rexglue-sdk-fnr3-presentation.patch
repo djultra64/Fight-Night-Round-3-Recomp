@@ -1,0 +1,113 @@
+diff --git a/include/rex/ui/fnr3_present_policy.h b/include/rex/ui/fnr3_present_policy.h
+new file mode 100644
+--- /dev/null
++++ b/include/rex/ui/fnr3_present_policy.h
+@@ -0,0 +1,29 @@
++// FNR3 host paint deadlines. Work by djultra64.
++#pragma once
++#include <cstdint>
++
++namespace fnr3::presentation {
++class Limiter {
++ public:
++  // Absolute deadlines avoid accumulating timer oversleep. A late game
++  // frame is ready now. Never request work just to fill unused deadlines.
++  uint64_t Next(uint64_t now, uint32_t hz) noexcept {
++    if (hz != 30 && hz != 60) {
++      next_ = 0;
++      return now;
++    }
++    const uint64_t period = 1'000'000'000ull / hz;
++    if (!next_ || hz != hz_ || (now > next_ && now - next_ >= period)) {
++      hz_ = hz;
++      next_ = now;
++    }
++    const uint64_t due = next_;
++    next_ += period;
++    return due > now ? due : now;
++  }
++
++ private:
++  uint64_t next_ = 0;
++  uint32_t hz_ = 0;
++};
++}  // namespace fnr3::presentation
+diff --git a/include/rex/ui/window_sdl.h b/include/rex/ui/window_sdl.h
+--- a/include/rex/ui/window_sdl.h
++++ b/include/rex/ui/window_sdl.h
+@@ -20,6 +20,7 @@
+
+ #include <SDL3/SDL.h>
+
++#include <rex/ui/fnr3_present_policy.h>
+ #include <rex/ui/window.h>
+ #include <rex/ui/windowed_app_context_sdl.h>
+
+@@ -90,6 +91,7 @@
+   SDL_Window* sdl_window_ = nullptr;
+   SDL_WindowID sdl_window_id_ = 0;
+   std::atomic<bool> paint_pending_{false};
++  fnr3::presentation::Limiter paint_limiter_;
+   // Auto-hide cursor bookkeeping (CursorVisibility::kAutoHidden).
+   SDL_TimerID cursor_hide_timer_ = 0;
+ };
+diff --git a/src/ui/window_sdl.cpp b/src/ui/window_sdl.cpp
+--- a/src/ui/window_sdl.cpp
++++ b/src/ui/window_sdl.cpp
+@@ -39,6 +39,11 @@
+ #include <X11/Xlib-xcb.h>
+ #include <rex/ui/surface_gnulinux.h>
+ #endif
++
++REXCVAR_DEFINE_INT32(fnr3_present_fps, 0, "UI/Presenter",
++                     "FNR3 output cadence, in frames per second")
++    .allowed({"0", "30", "60"})
++    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
+
+ namespace rex::ui {
+
+@@ -503,6 +508,14 @@
+ }
+
+ void WindowSDL::HandlePaintEvent() {
++  // Keep the request pending while waiting. New frames can replace the
++  // mailbox image without blocking the GPU or queueing another UI event.
++  // Expose/resize recovery still paints immediately on the separate path.
++  const uint64_t now = SDL_GetTicksNS();
++  const uint64_t due = paint_limiter_.Next(now, REXCVAR_GET(fnr3_present_fps));
++  if (due > now) {
++    SDL_DelayPrecise(due - now);
++  }
+   paint_pending_.store(false, std::memory_order_release);
+   OnPaint();
+ }
+diff --git a/src/ui/imgui_drawer.cpp b/src/ui/imgui_drawer.cpp
+--- a/src/ui/imgui_drawer.cpp
++++ b/src/ui/imgui_drawer.cpp
+@@ -19,6 +19,7 @@
+ #include <rex/logging.h>
+ #include <rex/ui/imgui_dialog.h>
+ #include <rex/ui/imgui_drawer.h>
++#include <rex/ui/overlay/achievement_toast.h>
+ #include <rex/ui/ui_event.h>
+ #include <rex/ui/window.h>
+
+@@ -436,11 +437,12 @@
+   // it now if needed.
+   DetachIfLastDialogRemoved();
+
+-  if (!dialogs_.empty()) {
+-    // Repaint (and handle input) continuously if still active. In detached mode
+-    // there is no presenter; the app drives repaint via its own present loop.
+-    if (presenter_) {
+-      presenter_->RequestUIPaintFromUIThread();
+-    }
++  // The permanent notification listener draws nothing between unlocks.
++  // Keep it subscribed to new guest images without running a repaint loop.
++  // Visible notifications and interactive dialogs still animate independently.
++  const bool idle_toast = dialogs_.size() == 1 && draw_data && !draw_data->TotalVtxCount &&
++                          dynamic_cast<AchievementToastDialog*>(dialogs_.front());
++  if (presenter_ && !dialogs_.empty() && !idle_toast) {
++    presenter_->RequestUIPaintFromUIThread();
+   }
+ }

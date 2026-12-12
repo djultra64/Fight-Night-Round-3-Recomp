@@ -64,6 +64,9 @@ inline FlagList GraphicsFlags(const GraphicsSettings &settings) {
   if (filter == -2)
     throw std::invalid_argument("Unsupported port texture filter");
   return {{"fnr3_native60_beta", settings.frame_rate==60?"true":"false"},
+          // Schedule host paints on the UI thread, outside the graphics queue.
+          {"host_present_from_non_ui_thread", "false"},
+          {"fnr3_present_fps", std::to_string(settings.frame_rate)},
           {"fullscreen", settings.fullscreen ? "true" : "false"},
           {"resolution_scale", std::to_string(selected->scale)},
           {"draw_resolution_scale_x", std::to_string(selected->scale)},
