@@ -2,6 +2,8 @@
 
 # Fight Night Round 3 Recomp
 
+<a href="https://recomplauncher.com/game/fight-night-round-3-recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+
 **Version 1.0.6 · Project work by [djultra64](https://github.com/djultra64)**
 
 Version 1.0.6 applies the 30 or 60 FPS selection to Vulkan presentation on high-refresh displays. See the [release notes](docs/beta/release-notes-1.0.6.md).
