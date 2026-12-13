@@ -9,6 +9,7 @@ You can now [install Fight Night Round 3 through RecompLauncher](https://recompl
 - Setup can reuse a completed build, recover after an interrupted import and rebuild missing generated files. You can repair an incomplete import by selecting the original again.
 - Choose the resolution, fullscreen mode, 30 or 60 FPS cap, anti-aliasing, texture filtering and controller prompts on the game's RecompLauncher page. Big Picture starts in fullscreen when there is no saved settings file.
 - **Open Saves and Settings** and **Open Logs** take you to your files. RecompLauncher backs up profiles, saves and settings separately from the game data, generated files and shader caches.
+- Source builds use the pinned ReXGlue export’s own version even when the project checkout has game release tags. This fixes a CMake configuration failure.
 
 ## Before you play
 

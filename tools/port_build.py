@@ -299,6 +299,9 @@ def build_port(target, jobs, flatpak=False, sdk_only=False):
     # Match the pinned SDK's own Windows/Linux compiler drivers.
     compiler = 'clang++'
     configure_command = ['cmake', '-S', project, '-B', build, '-G', 'Ninja',
+         # The SDK is a verified source export without a Git history. Letting
+         # CMake describe a parent game tag gives the SDK the wrong version.
+         '-DGIT_EXECUTABLE:STRING=OFF',
          '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_BUILD_WITH_INSTALL_RPATH=ON',
          '-DCMAKE_C_COMPILER=clang',
          '-DCMAKE_CXX_COMPILER=' + compiler, '-DREXSDK_DIR=' + str(sdk),

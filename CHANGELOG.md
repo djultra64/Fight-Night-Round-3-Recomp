@@ -5,7 +5,7 @@
 - Add RecompLauncher Easy Setup and Play for a verified USA Xbox 360 ISO or extracted folder in the Linux and Windows archives.
 - Keep a reusable copy, generated files, settings, saves and logs under `recompdata` when launched by RecompLauncher. Standalone locations are unchanged. Existing standalone saves are not migrated automatically.
 - Expose six native options, Big Picture fullscreen on a new profile, save backups and shortcuts to saves and logs. Add the official badge and [installation instructions](docs/beta/installation.md#recomplauncher).
-- See the [release notes](docs/beta/release-notes-1.0.7.md).
+- Keep game release tags out of the version check for the pinned SDK when building from source. See the [release notes](docs/beta/release-notes-1.0.7.md).
 
 ## 1.0.6
 
