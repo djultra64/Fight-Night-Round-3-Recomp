@@ -6,7 +6,11 @@
 
 **Version 1.0.7 · Project work by [djultra64](https://github.com/djultra64)**
 
-[**▶ Download the gameplay trailer**](https://github.com/djultra64/Fight-Night-Round-3-Recomp/releases/download/v1.0.7/FNR3-Recomp-v1.0.7-Trailer-EN.mp4) · English · 20 seconds · 1080p60 MP4 · 9.4 MB
+### Gameplay trailer
+
+https://github.com/user-attachments/assets/ddfc5400-6c47-49b4-bbb3-c1382c798ee5
+
+*English · 20 seconds · Captured in v1.0.7*
 
 ## How to play
 
