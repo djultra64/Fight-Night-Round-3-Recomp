@@ -4,9 +4,15 @@
 
 <a href="https://recomplauncher.com/game/fight-night-round-3-recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-**Version 1.0.6 · Project work by [djultra64](https://github.com/djultra64)**
+**Version 1.0.7 · Project work by [djultra64](https://github.com/djultra64)**
 
-Version 1.0.6 applies the 30 or 60 FPS selection to Vulkan presentation on high-refresh displays. See the [release notes](docs/beta/release-notes-1.0.6.md).
+## How to play
+
+1. Bring your own **USA Xbox 360 ISO** or the complete extracted folder containing `default.xex`. Install Python 3.12 or newer and a Vulkan 1.3 driver.
+2. [Open the game in RecompLauncher](https://recomplauncher.com/game/fight-night-round-3-recomp), install it and select your copy in **Easy Setup**.
+3. Choose **Play**. You can adjust graphics and controller prompts on the game page.
+
+Prefer a standalone download? [Get the Windows ZIP or Linux tar.gz](https://github.com/djultra64/Fight-Night-Round-3-Recomp/releases/latest) and follow the [standalone instructions](#get-started). RecompLauncher uses separate saves. [Moving a profile](docs/beta/installation.md#recomplauncher) · [Release notes](docs/beta/release-notes-1.0.7.md)
 
 An unofficial PC recompilation of Fight Night Round 3 for Xbox 360, built with ReXGlue and the Xenos renderer: Vulkan on Linux and Windows. Version 1.0 brings native 60 FPS gameplay while preserving the original gameplay speed, with configurable resolution and a native settings interface.
 
@@ -27,7 +33,13 @@ Read the [known issues](docs/beta/known-issues.md) before installing. Downloads 
 
 These are planned areas of work; online play is not currently supported.
 
-## New in 1.0.6
+## New in 1.0.7
+
+- Easy Setup and Play in RecompLauncher on Windows and Linux, with local verification of your own copy.
+- Six settings on the game page, initial fullscreen in Big Picture and shortcuts to saves and logs.
+- Portable data under `recompdata` with reusable game files and separate backups for saves and settings.
+
+## Previous improvements in 1.0.6
 
 - **OPTIONS → GRAPHICS → FRAME RATE** limits output to 30 or 60 FPS. Select **SAVE AND RESTART** to apply a change. Empty achievement notifications no longer redraw the same frame continuously.
 - Windows uses high-resolution waits by default. The game keeps its own timing when the monitor refreshes faster.
@@ -119,6 +131,7 @@ PRs and forks improving frame pacing, performance or correct higher frame rates 
 - [Controls and controller prompts](docs/beta/controls.md)
 - [Known issues](docs/beta/known-issues.md)
 - [Troubleshooting](docs/beta/troubleshooting.md)
+- [Version 1.0.7 release notes](docs/beta/release-notes-1.0.7.md)
 - [Version 1.0.6 release notes](docs/beta/release-notes-1.0.6.md)
 - [Version 1.0.5 release notes](docs/beta/release-notes-1.0.5.md)
 - [Version 1.0.3 release notes](docs/beta/release-notes-1.0.3.md)
