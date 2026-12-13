@@ -27,6 +27,8 @@ The supported title ID is `454107DE`, media ID `022202E5`, XEX version `0.0.0.2`
 | USA disc image | `dc8ae0c22f3b95efc8b54cb5ff04e7682f9dc2785f54ecb6f489af7019dd0623` |
 | `default.xex` | `5d583bc4c6a3a13085508a823eff4ebe676a0131ed7f2d5ccf2f14eb0e47332f` |
 
+The verified USA image is 7,834,892,288 bytes with CRC32 `88c9f9de`. The launcher uses these values to recognize the image. The importer checks the full SHA-256 above.
+
 The authoritative record is `config/input-manifest.json` in the source, or `support/input-manifest.json` in a runtime package. Other editions are unsupported.
 
 ## First launch on Linux
