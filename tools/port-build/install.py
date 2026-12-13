@@ -17,6 +17,10 @@ import tempfile
 REQUIRED_FREE_BYTES = 4 * 1024 ** 3
 
 
+class WrongInput(ValueError):
+    """A different game copy is required."""
+
+
 def user_data_path():
     home = Path.home()
     if platform.system() == 'Windows':
@@ -37,7 +41,7 @@ def verify_data(data, manifest):
     expected = manifest['xex']
     if (not xex.is_file() or xex.stat().st_size != expected['size']
             or sha256(xex) != expected['sha256']):
-        raise ValueError('Unsupported game edition: original default.xex differs. Use the supported USA disc.')
+        raise WrongInput('Unsupported game edition: original default.xex differs. Use the supported USA disc.')
 
 
 def choose_iso():
@@ -101,6 +105,33 @@ def remember(user, data):
         temporary.unlink(missing_ok=True)
 
 
+def check_iso_size(iso, manifest):
+    if not iso.is_file() or iso.stat().st_size != manifest['iso']['size']:
+        raise WrongInput('Unsupported ISO size. Select the supported complete Fight Night Round 3 (USA) Xbox 360 disc ISO.')
+
+
+def verify_iso(package, user, iso, manifest):
+    if shutil.disk_usage(user).free < REQUIRED_FREE_BYTES:
+        raise ValueError('At least 4 GiB of free space is required in the user data folder.')
+    print('Verifying your ISO (SHA-256). This may take a few minutes...', flush=True)
+    if sha256(iso) != manifest['iso']['sha256']:
+        raise WrongInput('Unsupported ISO SHA-256. The disc image is damaged or a different edition.')
+    extractor = package / 'support' / ('extract-xiso.exe' if platform.system() == 'Windows' else 'extract-xiso')
+    if not extractor.is_file():
+        raise ValueError('The bundled ISO extractor is missing. Extract the complete release package again.')
+    return extractor
+
+
+def extract_iso(extractor, iso, stage, manifest):
+    print('Extracting verified ISO to your private game-data folder...', flush=True)
+    result = subprocess.run([str(extractor), '-x', '-q', '-d', str(stage), str(iso)], cwd=stage.parent)
+    if result.returncode:
+        raise ValueError('Extraction failed (exit code %d). Check available space and retry; your ISO is unchanged.' % result.returncode)
+    verify_data(stage, manifest)
+    if any(path.is_symlink() for path in stage.rglob('*')):
+        raise WrongInput('Unsupported extracted symbolic link.')
+
+
 def ensure_game_data(package, user, iso=None, game_data_root=None, interactive=True):
     """Verify/register existing data or transactionally import a supported ISO.
 
@@ -134,21 +165,13 @@ def ensure_game_data(package, user, iso=None, game_data_root=None, interactive=T
             raise ValueError('Game data is not installed. Run install.py --iso "/path/to/your/game.iso" or provide --game-data-root.')
         iso = choose_iso()
     iso = Path(iso).expanduser().resolve()
-    if not iso.is_file() or iso.stat().st_size != manifest['iso']['size']:
-        raise ValueError('Unsupported ISO size. Select the supported complete Fight Night Round 3 (USA) Xbox 360 disc ISO.')
+    check_iso_size(iso, manifest)
     user.mkdir(parents=True, exist_ok=True)
     destination = user / 'game-data'
     if destination.exists() or destination.is_symlink():
         # Never replace an existing directory, even if it looks incomplete.
         raise ValueError('Game-data destination already exists. Use --game-data-root to register verified data, or choose another --user-data-root.')
-    if shutil.disk_usage(user).free < REQUIRED_FREE_BYTES:
-        raise ValueError('At least 4 GiB of free space is required in the user data folder.')
-    print('Verifying your ISO (SHA-256). This may take a few minutes...', flush=True)
-    if sha256(iso) != manifest['iso']['sha256']:
-        raise ValueError('Unsupported ISO SHA-256. The disc image is damaged or a different edition.')
-    extractor = package / 'support' / ('extract-xiso.exe' if platform.system() == 'Windows' else 'extract-xiso')
-    if not extractor.is_file():
-        raise ValueError('The bundled ISO extractor is missing. Extract the complete release package again.')
+    extractor = verify_iso(package, user, iso, manifest)
     lock = user / '.install.lock'
     try:
         lock_fd = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -159,13 +182,7 @@ def ensure_game_data(package, user, iso=None, game_data_root=None, interactive=T
             stream.write(str(os.getpid()) + '\n')
         with tempfile.TemporaryDirectory(prefix='.import-', dir=user) as temporary:
             stage = Path(temporary) / 'game-data'
-            print('Extracting verified ISO to your private game-data folder...', flush=True)
-            result = subprocess.run([str(extractor), '-x', '-q', '-d', str(stage), str(iso)], cwd=temporary)
-            if result.returncode:
-                raise ValueError('Extraction failed (exit code %d). Check available space and retry; your ISO is unchanged.' % result.returncode)
-            verify_data(stage, manifest)
-            if any(path.is_symlink() for path in stage.rglob('*')):
-                raise ValueError('Unsupported extracted symbolic link.')
+            extract_iso(extractor, iso, stage, manifest)
             if destination.exists() or destination.is_symlink():
                 raise ValueError('Game-data destination already exists; installation stopped without replacing it.')
             stage.rename(destination)
@@ -179,6 +196,10 @@ def ensure_game_data(package, user, iso=None, game_data_root=None, interactive=T
 
 
 def main(argv=None):
+    if 'RECOMPLAUNCHER_DATA' in os.environ or os.environ.get('RECOMPLAUNCHER') == '1':
+        sys.dont_write_bytecode = True
+        from launch import main as launch
+        return launch(['--prepare-only', *(sys.argv[1:] if argv is None else argv)])
     parser = argparse.ArgumentParser(description=__doc__)
     sources = parser.add_mutually_exclusive_group()
     sources.add_argument('--iso', type=Path, help='Your own supported USA Xbox 360 disc ISO')
