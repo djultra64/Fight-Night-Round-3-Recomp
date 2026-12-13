@@ -6,6 +6,8 @@
 
 **Version 1.0.7 · Project work by [djultra64](https://github.com/djultra64)**
 
+[**▶ Download the gameplay trailer**](https://github.com/djultra64/Fight-Night-Round-3-Recomp/releases/download/v1.0.7/FNR3-Recomp-v1.0.7-Trailer-EN.mp4) · English · 20 seconds · 1080p60 MP4 · 9.4 MB
+
 ## How to play
 
 1. Bring your own **USA Xbox 360 ISO** or the complete extracted folder containing `default.xex`. Install Python 3.12 or newer and a Vulkan 1.3 driver.
