@@ -126,6 +126,7 @@ class PackageTests(unittest.TestCase):
         def fake_run(command, flatpak=False, cwd=None):
             if '-S' in command:
                 phases.append('configure')
+                self.assertIn('-DGIT_EXECUTABLE:STRING=OFF', command)
                 self.assertEqual((project / 'generated/default/sources.cmake').exists(), phases.count('configure') == 2)
                 (build / 'CMakeCache.txt').write_text('fixture cache')
             elif 'fnr3_codegen' in command:
