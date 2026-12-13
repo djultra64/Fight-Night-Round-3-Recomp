@@ -16,7 +16,7 @@ import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PRODUCT = 'Fight Night Round 3 Recomp'
-VERSION = '1.0.7'
+VERSION = '1.0.8'
 EXTRACT_XISO_PIN = '3f5b62cfe68f000b0e3c8a30104973f3a297948e'
 PIN = 'f5337cdc947ff6d4c4196737e2c807a48f2a1fc2'
 PATCHES = (
@@ -220,6 +220,9 @@ def prepare(target):
         else:
             (project / 'generated/default').mkdir(parents=True, exist_ok=True)
     (project / 'tools/port-build').mkdir(parents=True, exist_ok=True)
+    shutil.copytree(ROOT / 'tools/native-launcher', project / 'tools/native-launcher',
+                    ignore=shutil.ignore_patterns('__pycache__', '*.pyc'), dirs_exist_ok=True)
+    shutil.copy2(ROOT / 'tools/frontend_overrides.py', project / 'tools/frontend_overrides.py')
     shutil.copy2(ROOT / 'tools/port-build/native60_transform.py',
                  project / 'tools/port-build/native60_transform.py')
     shutil.copy2(ROOT / 'tools/port-build/sdk_loader_paths.cmake',
@@ -320,8 +323,8 @@ def build_port(target, jobs, flatpak=False, sdk_only=False):
     if sdk_only:
         run(['cmake', '--build', build, '--target', 'rexruntime', 'rexgpu-xenos', 'rexglue', '-j', jobs], flatpak)
         return
-    # Build only the production host and its runtime/GPU/codegen dependencies.
-    run(['cmake', '--build', build, '--target', 'fnr3_stage_gpu', '-j', jobs], flatpak)
+    # The launcher is an offline helper. The game has no link-time dependency on it.
+    run(['cmake', '--build', build, '--target', 'fnr3_stage_gpu', 'fnr3-launcher', '-j', jobs], flatpak)
     home = sdk.parent
     if json.loads((home / 'sdk-prepared.json').read_text()) != sdk_recipe or sha(home / 'sdk-inputs.json') != sdk_inputs_digest:
         raise ValueError('SDK inputs changed during compilation; rebuild before recording artifacts')
@@ -341,6 +344,8 @@ def build_port(target, jobs, flatpak=False, sdk_only=False):
     stage.mkdir()
     executable = 'fnr3.exe' if windows else 'fnr3'
     shutil.copy2(build / executable, stage / executable)
+    launcher = 'fnr3-launcher.exe' if windows else 'fnr3-launcher'
+    shutil.copy2(build / 'tools/native-launcher' / launcher, stage / launcher)
     # SDK output directory is unique to this production source checkout.
     for directory in (sdk / 'out' / target, build):
         for path in sorted(directory.iterdir()):
@@ -381,7 +386,8 @@ def validate_stage(stage, record):
     target = record['target']
     if target not in TARGETS.values():
         raise ValueError('Unsupported artifact target')
-    expected = {'fnr3.exe', 'rexruntime.dll', 'rexgpu-xenos.dll'} if target == 'win-amd64' else {'fnr3', 'librexruntime.so', 'librexgpu-xenos.so'}
+    expected = ({'fnr3.exe', 'fnr3-launcher.exe', 'rexruntime.dll', 'rexgpu-xenos.dll'}
+                if target == 'win-amd64' else {'fnr3', 'fnr3-launcher', 'librexruntime.so', 'librexgpu-xenos.so'})
     if not expected.issubset(actual):
         raise ValueError('Incomplete production artifacts')
     for name in actual:
@@ -449,9 +455,10 @@ def build_extractor(target, flatpak=False, compiler=None):
 
 
 def bundle_installer(output, target, licenses):
-    for name in ('install.py', 'install.sh', 'install.cmd'):
-        shutil.copy2(ROOT / 'tools/port-build' / name, output / name)
-    (output / 'install.sh').chmod(0o755)
+    installer = 'install.cmd' if target == 'win-amd64' else 'install.sh'
+    shutil.copy2(ROOT / 'tools/port-build' / installer, output / installer)
+    if target == 'linux-amd64':
+        (output / installer).chmod(0o755)
     extractor = ROOT / 'build/iso-extractor' / target / ('extract-xiso.exe' if target == 'win-amd64' else 'extract-xiso')
     if not extractor.is_file():
         raise ValueError('Build the pinned ISO extractor before packaging')
@@ -521,30 +528,22 @@ def package_port(target, output, dry_run=False):
             destination = licenses / path.relative_to(sdk / 'thirdparty')
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(path, destination)
-    for name in ('tools/frontend_overrides.py', 'tools/port-input/build_glyph_overrides.py',
-                 'tools/port-input/original-glyph-hashes.json'):
-        destination = output / name
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(ROOT / name, destination)
-    for name in ('launch.py', 'launcher_setup.py'):
-        shutil.copy2(ROOT / 'tools/port-build' / name, output / name)
     shutil.copy2(ROOT / 'recomplauncher.json', output / 'recomplauncher.json')
     bundle_installer(output, target, licenses)
     if target == 'win-amd64':
         (output / 'launch.cmd').write_text(
-            '@echo off\nrem Project work: djultra64\n'
-            'where py >nul 2>nul\nif errorlevel 1 goto fallback_python\n'
-            'py -3 "%~dp0launch.py" %*\nexit /b %errorlevel%\n'
-            ':fallback_python\npython "%~dp0launch.py" %*\nexit /b %errorlevel%\n',
+            '@echo off\nsetlocal DisableDelayedExpansion\n'
+            '"%~dp0fnr3-launcher.exe" %*\nexit /b %errorlevel%\n',
             encoding='utf-8', newline='\r\n')
     else:
         launcher = output / 'launch.sh'
         launcher.write_text(
-            '#!/bin/sh\n# Project work: djultra64\n'
-            'scriptdir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 1\n'
-            'exec python3 "$scriptdir/launch.py" "$@"\n', encoding='utf-8')
+            '#!/bin/sh\nset -eu\n'
+            'case $0 in */*) dir=${0%/*} ;; *) dir=. ;; esac\n'
+            'exec "$dir/fnr3-launcher" "$@"\n', encoding='utf-8', newline='\n')
         launcher.chmod(0o755)
     (output / 'support').mkdir(exist_ok=True)
+    shutil.copy2(ROOT / 'tools/port-input/original-glyph-hashes.json', output / 'support/original-glyph-hashes.json')
     shutil.copy2(ROOT / 'config/input-manifest.json', output / 'support/input-manifest.json')
     if target == 'win-amd64':
         launch_command = 'launch.cmd'
@@ -565,14 +564,14 @@ def package_port(target, output, dry_run=False):
         'ReXGlue and dependencies retain their respective authors and licenses.\n'
         'Selectable 30/60 FPS gameplay with original game speed and slow motion. ' + public_record['backend'] + ' renderer.\n'
         'Original game assets are not included. Supply your verified supported USA game data.\n'
-        'Requires Python 3.12+ and an x86-64-v2 CPU.\n'
+        'Requires an x86-64-v2 CPU. The native launcher needs no Python installation.\n'
         + platform_help +
         'RecompLauncher: use Easy Setup with your USA ISO or the complete folder containing default.xex.\n'
         'RecompLauncher keeps its own data in recompdata. Standalone saves remain in their original location.\n'
         'First launch also offers installation. No game data is downloaded.\n'
         'Existing extracted data: ' + launch_command + ' --game-data-root <absolute path>.\n'
         'Use --prepare-only to generate private overrides without opening the game.\n'
-        'The supplied prep scripts verify original asset pins; derived assets remain private.\n'
+        'The native launcher verifies your copy and generates local menu and controller files.\n'
         'OPTIONS > GRAPHICS > FRAME RATE: choose a 30 or 60 FPS cap (default 60).\n'
         'Use SAVE AND RESTART to apply a frame-rate change.\n'
         'Keep saves/settings and shader caches outside this package.\n'

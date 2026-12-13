@@ -33,7 +33,9 @@ class ReleaseBoundaries(unittest.TestCase):
         for name in ('.research/notes.txt', '.superpowers/notes.txt', 'shadercache.xsh',
                      'shadercache.fxo', 'shadercache.xpso', 'shadercache.spv',
                      'assets/default.xex', 'disc.iso', 'generated/default.cpp',
-                     'core', 'runtime/game.bin', 'tools/secret.py',
+                     'core', 'runtime/game.bin', 'tools/secret.py', 'install.py', 'launch.py',
+                     'launcher_setup.py', 'tools/frontend_overrides.py',
+                     'tools/port-input/build_glyph_overrides.py', 'python312.dll',
                      'support/default.xex', 'docs/beta/disc.ISO',
                      'licenses/vendor/shader.SPV',
                      'licenses/vendor/.research/notes.txt', 'licenses/vendor/private.bin'):
@@ -51,8 +53,8 @@ class ReleaseBoundaries(unittest.TestCase):
     def test_shipped_runtime_tools_and_nested_licenses_are_allowed(self):
         self.record(['launch.sh', 'fnr3', 'librexruntime.so', 'rexgpu-xenos.dll',
                      'msvcp140.dll', 'support/extract-xiso.exe', 'support/extractor-build.json',
-                     'support/input-manifest.json', 'tools/frontend_overrides.py',
-                     'tools/port-input/original-glyph-hashes.json',
+                     'support/input-manifest.json', 'fnr3-launcher.exe', 'fnr3-launcher',
+                     'support/original-glyph-hashes.json',
                      'licenses/vendor/nested/LICENSE.md', 'licenses/FFmpeg/COPYING.GPLv2',
                      'licenses/glslang/license-checker.cfg',
                      'licenses/extract-xiso-win32-dirent.c', 'docs/beta/installation.md',

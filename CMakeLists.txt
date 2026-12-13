@@ -3,7 +3,7 @@
 # SDK boilerplate lives in generated/rexglue.cmake.
 
 cmake_minimum_required(VERSION 3.25)
-project(fnr3 VERSION 1.0.7 DESCRIPTION "Fight Night Round 3 Recomp" LANGUAGES CXX)
+project(fnr3 VERSION 1.0.8 DESCRIPTION "Fight Night Round 3 Recomp" LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -28,6 +28,7 @@ set(FNR3_SOURCES
 # On the first clean build, build fnr3_codegen then reconfigure (port_build.py
 # does this automatically). Unit names are discovered rather than hardcoded.
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_subdirectory(tools/native-launcher)
 set(fnr3_timing_transform "${CMAKE_CURRENT_SOURCE_DIR}/tools/port-build/native60_transform.py")
 # The transform selects which original translation units CMake replaces.
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${fnr3_timing_transform}")

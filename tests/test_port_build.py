@@ -24,7 +24,7 @@ class PackageTests(unittest.TestCase):
         self.stage.mkdir()
 
     def record(self, target='linux-amd64'):
-        names = ('fnr3.exe', 'rexruntime.dll', 'rexgpu-xenos.dll') if target == 'win-amd64' else ('fnr3', 'librexruntime.so', 'librexgpu-xenos.so')
+        names = ('fnr3.exe', 'fnr3-launcher.exe', 'rexruntime.dll', 'rexgpu-xenos.dll') if target == 'win-amd64' else ('fnr3', 'fnr3-launcher', 'librexruntime.so', 'librexgpu-xenos.so')
         for name in names:
             (self.stage / name).write_bytes(b'compiled fixture')
         return {'owner': 'djultra64', 'target': target,
@@ -135,7 +135,10 @@ class PackageTests(unittest.TestCase):
             elif 'fnr3_stage_gpu' in command:
                 phases.append('host')
                 self.assertEqual(phases, ['configure', 'codegen', 'configure', 'host'])
+                self.assertIn('fnr3-launcher', command)
                 (build / 'fnr3').write_bytes(b'compiled host fixture')
+                (build / 'tools/native-launcher').mkdir(parents=True)
+                (build / 'tools/native-launcher/fnr3-launcher').write_bytes(b'native launcher')
                 output = sdk / 'out/linux-amd64'
                 output.mkdir(parents=True)
                 for name in ('librexruntime.so', 'librexgpu-xenos.so'):
@@ -339,7 +342,11 @@ class PackageTests(unittest.TestCase):
         home.mkdir(parents=True)
         self.stage.rename(build / 'stage')
         self.stage = build / 'stage'
+        shell = self.stage / 'fnr3-launcher'
         record = self.record()
+        shell.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$FNR3_TEST_ARGS"\n')
+        shell.chmod(0o755)
+        record['artifacts'] = pb.files_manifest(self.stage)
         record['compiler_detection'] = {'private': '/private/developer'}
         record['project_inputs'] = {'generated/proprietary.cpp': 'hash'}
         (self.root / 'patches').mkdir()
@@ -359,15 +366,10 @@ class PackageTests(unittest.TestCase):
         self.assertFalse(output.exists())
         run.assert_not_called()
         # Exercise an actual destination with spaces and preserve upstream notices.
-        for name in ('tools/frontend_overrides.py', 'tools/port-input/build_glyph_overrides.py', 'tools/port-build/launch.py',
-                     'tools/port-build/launcher_setup.py', 'recomplauncher.json',
-                     'tools/port-input/original-glyph-hashes.json', 'config/input-manifest.json', 'tools/port-build/install.py', 'tools/port-build/install.sh', 'tools/port-build/install.cmd', '.cache/extract-xiso/LICENSE.TXT', 'build/iso-extractor/linux-amd64/extract-xiso', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'docs/beta/release-notes-' + pb.VERSION + '.md', 'docs/beta/installation.md'):
+        for name in ('recomplauncher.json', 'tools/port-input/original-glyph-hashes.json', 'config/input-manifest.json', 'tools/port-build/install.sh', 'tools/port-build/install.cmd', '.cache/extract-xiso/LICENSE.TXT', 'build/iso-extractor/linux-amd64/extract-xiso', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'docs/beta/release-notes-' + pb.VERSION + '.md', 'docs/beta/installation.md'):
             destination = self.root / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_text('fixture source')
-        (self.root / 'tools/port-build/launch.py').write_text(
-            'import json, os, pathlib, sys\n'
-            'pathlib.Path(os.environ["FNR3_TEST_ARGS"]).write_text(json.dumps(sys.argv[1:]))\n')
         (self.root / 'patches/ReXGlue-LICENSE').write_text('upstream license')
         dependency = sdk / 'thirdparty/dependency'
         dependency.mkdir(parents=True)
@@ -387,7 +389,8 @@ class PackageTests(unittest.TestCase):
         self.assertFalse((output / 'sdk-inputs.json').exists())
         self.assertTrue((output / 'support/extract-xiso').is_file())
         self.assertIn('recomplauncher.json', manifest['files'])
-        self.assertIn('launcher_setup.py', manifest['files'])
+        self.assertIn('fnr3-launcher', manifest['files'])
+        self.assertNotIn('launch.py', manifest['files'])
         self.assertIn('This product includes software developed by in <in@fishtank.com>.', (output / 'README.txt').read_text())
         self.assertTrue((output / 'LICENSE').is_file())
         self.assertTrue((output / 'THIRD_PARTY_NOTICES.md').is_file())
@@ -403,7 +406,7 @@ class PackageTests(unittest.TestCase):
             env['FNR3_TEST_ARGS'] = str(arguments)
             expected_args = ['--game-data-root', str(self.root / 'my game data'), '--prepare-only']
             subprocess.run([str(output / 'launch.sh'), *expected_args], cwd=self.root, env=env, check=True)
-            self.assertEqual(json.loads(arguments.read_text()), expected_args)
+            self.assertEqual(arguments.read_text().splitlines(), expected_args)
 
 
 if __name__ == '__main__':

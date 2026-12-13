@@ -16,6 +16,13 @@ ReXGlue includes dependencies such as SDL, FFmpeg, Vulkan components, glslang, S
 
 The package builder copies license, copying and notice files from the pinned SDK dependency tree. Dependency obligations must be reviewed for the actual distributed artifacts; this index does not claim a single license covers all components.
 
+## Native launcher
+
+The launcher uses two components from the pinned SDK tree.
+
+- SHA-256 by Stephan Brumme, copyright (c) 2014, 2015, as modified for Xenia and distributed under the zlib license.
+- JSON for Modern C++ 3.11.3, copyright (c) 2013–2023 Niels Lohmann, MIT license. The package includes the license under `licenses/inja/third_party/include/nlohmann/LICENSE.MIT`.
+
 ## extract-xiso
 
 The optional local ISO setup uses extract-xiso. Preserve its complete license and required acknowledgment:

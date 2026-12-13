@@ -8,13 +8,12 @@ Download the Linux archive or Windows ZIP from [GitHub Releases](https://github.
 - A recent Linux x86-64 system with **glibc 2.38+** and libstdc++ providing **GLIBCXX_3.4.32** or newer (GCC 13.2). These are the packaged binary ABI requirements; older distributions may need a source build.
 - An x86-64-v2 CPU. Linux requires a GPU/driver supporting Vulkan 1.3, X11 or Wayland, and the system libraries listed below.
 - For the Windows ZIP, Windows 10 or 11 x64 with a Vulkan 1.3 capable GPU and graphics driver.
-- Python 3.12+ for local data preparation and the launcher.
 - At least 4 GiB of free space for extracted data; 5 GiB recommended, with additional room for caches.
 - A compatible controller; Xbox, PlayStation and Nintendo Switch prompt layouts are available. See [controls](controls.md).
 
 The Linux runtime directly requires `libX11.so.6`, `libX11-xcb.so.1`, `libxcb.so.1` and `libwayland-client.so.0`, alongside glibc, libstdc++ and libgcc. Install both the listed X11 and Wayland client libraries even if your desktop uses only one protocol. A working system Vulkan loader and GPU driver are also required. The release’s `build-record.json` records the actual binary dependencies.
 
-The Windows package includes the required Microsoft release CRT libraries and a self-contained ISO extraction helper; a separate Visual C++ Redistributable installation is not required. Python 3.12+ and your system Vulkan graphics driver are still required.
+Both downloads include a native launcher and a local ISO extraction helper. Setup and Play work without installing Python. The Windows ZIP also includes the required Microsoft release CRT libraries. Install the Vulkan graphics driver for your GPU.
 
 No universal minimum hardware specification has been established. Start at 720p and increase resolution after confirming normal gameplay speed.
 
@@ -33,7 +32,7 @@ The authoritative record is `config/input-manifest.json` in the source, or `supp
 
 ## RecompLauncher
 
-1. Install Python 3.12+ and a Vulkan 1.3 driver. In [RecompLauncher](https://recomplauncher.com/game/fight-night-round-3-recomp), install the game and open **Easy Setup**.
+1. Install a Vulkan 1.3 driver. In [RecompLauncher](https://recomplauncher.com/game/fight-night-round-3-recomp), install the game and open **Easy Setup**.
 2. Choose the verified USA ISO or a complete, unmodified extraction containing `default.xex`. Keep the source separate from the installation. Allow 5 GiB plus cache space for the imported files.
 3. Choose **Play**. Setup keeps its own copy for updates. If the application closes during setup, run Easy Setup again. If a file is missing from the imported copy, select the original again. Back up any incomplete copies before removing them.
 4. Change graphics or button prompts on the game page with the game closed. The in-game menu also supports action remapping. A new Big Picture profile defaults to fullscreen.
@@ -57,7 +56,7 @@ Keep your original disc image separate from the package. From the Linux package 
 ./install.sh
 ```
 
-The setup opens a file picker for your supported ISO when available, with a terminal fallback, and prepares a private local installation. It runs without administrator access or downloading game data. You can provide the path explicitly:
+Setup uses Zenity or KDialog if available. From a terminal, you can type the path or pass it explicitly. Setup extracts your own ISO locally and runs without administrator access.
 
 ```sh
 ./install.sh --iso "/absolute/path/to/Fight Night Round 3 (USA).iso"
@@ -68,7 +67,7 @@ Launching `./launch.sh` without a configured installation starts first-run setup
 
 ## First launch on Windows
 
-Extract the complete ZIP into a new folder. Install Python 3.12+ with the Python launcher or `python` on PATH, then run from PowerShell:
+Extract the complete ZIP into a new folder. Double-click `launch.cmd` or run these commands in PowerShell.
 
 ```powershell
 .\install.cmd --iso "C:\Games\Fight Night Round 3 (USA).iso"

@@ -8,7 +8,7 @@
       "id": "game",
       "role": "game",
       "label": "Your USA Xbox 360 disc image (.iso) or extracted folder with default.xex",
-      "help": "Use the complete USA edition (media ID 022202E5). Setup requires Python 3.12 or newer and 5 GiB of free space.",
+      "help": "Use the complete USA edition (media ID 022202E5). Allow 5 GiB of free space for local setup.",
       "formats": [{ "type": "file", "extensions": ["iso"] }, { "type": "folder" }],
       "check": { "ids": ["454107DE"] },
       "dumps": [{ "name": "USA", "size": 7834892288, "crc32": "88c9f9de" }]
