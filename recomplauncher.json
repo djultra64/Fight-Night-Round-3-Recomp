@@ -1,0 +1,121 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Fight Night Round 3 Recomp",
+  "repo": "djultra64/Fight-Night-Round-3-Recomp",
+  "inputs": [
+    {
+      "id": "game",
+      "role": "game",
+      "label": "Your USA Xbox 360 disc image (.iso) or extracted folder with default.xex",
+      "help": "Use the complete USA edition (media ID 022202E5). Setup requires Python 3.12 or newer and 5 GiB of free space.",
+      "formats": [{ "type": "file", "extensions": ["iso"] }, { "type": "folder" }],
+      "check": { "ids": ["454107DE"] },
+      "dumps": [{ "name": "USA", "size": 7834892288, "crc32": "88c9f9de" }]
+    }
+  ],
+  "prepare": {
+    "program": ["launch.cmd", "launch.sh"],
+    "args": ["--prepare-only", "--game={input:game}"],
+    "label": "Verifying your copy and preparing Fight Night Round 3",
+    "keeps_copy": true,
+    "done": [
+      "{data}/.fnr3-ready",
+      "{data}/game-data/default.xex",
+      "{data}/cache/port-overrides/manifest.json",
+      "{data}/cache/input-glyphs/manifest.json"
+    ]
+  },
+  "start": { "program": ["launch.cmd", "launch.sh"] },
+  "saves": ["{data}/user"],
+  "folders": {
+    "game": [{ "path": "{data}/game-data" }],
+    "saves": [{ "path": "{data}/user" }],
+    "logs": [{ "path": "{data}/logs" }]
+  },
+  "actions": [
+    { "id": "saves", "label": "Open Saves and Settings", "open": "saves" },
+    { "id": "logs", "label": "Open Logs", "open": "logs" }
+  ],
+  "system": {
+    "windows": { "version": "10", "graphics": { "vulkan": "1.3" } },
+    "linux": { "glibc": "2.38", "graphics": { "vulkan": "1.3" } }
+  },
+  "looks": { "graphics": "vulkan" },
+  "config": [
+    { "id": "main", "format": "toml", "file": [{ "path": "{data}/user/port-settings.toml" }] }
+  ],
+  "settings": [
+    {
+      "id": "resolution", "in": "main", "group": "Graphics",
+      "label": "Resolution",
+      "help": "Choose a rendering preset. Above 1080p the game draws at an integer scale from a smaller canvas.",
+      "choices": [
+        { "label": "1280 × 720", "set": { "fnr3_resolution": "\"720p\"" } },
+        { "label": "1600 × 900", "set": { "fnr3_resolution": "\"900p\"" } },
+        { "label": "1920 × 1080", "set": { "fnr3_resolution": "\"1080p\"" } },
+        { "label": "2560 × 1440 (720p × 2)", "set": { "fnr3_resolution": "\"1440p\"" } },
+        { "label": "3200 × 1800 (900p × 2)", "set": { "fnr3_resolution": "\"1800p\"" } },
+        { "label": "3840 × 2160 (720p × 3)", "set": { "fnr3_resolution": "\"2160p\"" } }
+      ],
+      "defaults": { "fnr3_resolution": "\"720p\"" }
+    },
+    {
+      "id": "fullscreen", "in": "main", "group": "Graphics",
+      "label": "Display mode",
+      "help": "Use fullscreen or a window at the next launch.",
+      "choices": [
+        { "label": "Windowed", "set": { "fnr3_fullscreen": "false" } },
+        { "label": "Fullscreen", "set": { "fnr3_fullscreen": "true" } }
+      ],
+      "defaults": { "fnr3_fullscreen": "false" }
+    },
+    {
+      "id": "frame_rate", "in": "main", "group": "Graphics",
+      "label": "Frame rate",
+      "help": "Set the combat and presentation cap. Intros keep their original timing.",
+      "choices": [
+        { "label": "30 FPS", "set": { "fnr3_frame_rate": "\"30\"" } },
+        { "label": "60 FPS", "set": { "fnr3_frame_rate": "\"60\"" } }
+      ],
+      "defaults": { "fnr3_frame_rate": "\"60\"" }
+    },
+    {
+      "id": "fxaa", "in": "main", "group": "Graphics",
+      "label": "Anti-aliasing",
+      "help": "Smooth jagged edges. Stronger filtering can soften detail.",
+      "choices": [
+        { "label": "Off", "set": { "fnr3_fxaa": "\"none\"" } },
+        { "label": "FXAA", "set": { "fnr3_fxaa": "\"fxaa\"" } },
+        { "label": "FXAA Extreme", "set": { "fnr3_fxaa": "\"fxaa_extreme\"" } }
+      ],
+      "defaults": { "fnr3_fxaa": "\"none\"" }
+    },
+    {
+      "id": "texture_filter", "in": "main", "group": "Graphics",
+      "label": "Texture filtering",
+      "help": "Improve texture detail when viewing the canvas at an angle.",
+      "choices": [
+        { "label": "Original", "set": { "fnr3_texture_filter": "\"original\"" } },
+        { "label": "1×", "set": { "fnr3_texture_filter": "\"1x\"" } },
+        { "label": "2×", "set": { "fnr3_texture_filter": "\"2x\"" } },
+        { "label": "4×", "set": { "fnr3_texture_filter": "\"4x\"" } },
+        { "label": "8×", "set": { "fnr3_texture_filter": "\"8x\"" } },
+        { "label": "16×", "set": { "fnr3_texture_filter": "\"16x\"" } }
+      ],
+      "defaults": { "fnr3_texture_filter": "\"4x\"" }
+    },
+    {
+      "id": "input_family", "in": "main", "group": "Controls",
+      "label": "Button prompts",
+      "help": "Match the connected controller automatically or pick a button layout.",
+      "choices": [
+        { "label": "Automatic", "set": { "fnr3_input_family": "\"auto\"" } },
+        { "label": "Xbox", "set": { "fnr3_input_family": "\"xbox\"" } },
+        { "label": "PlayStation", "set": { "fnr3_input_family": "\"playstation\"" } },
+        { "label": "Nintendo Switch", "set": { "fnr3_input_family": "\"switch\"" } }
+      ],
+      "defaults": { "fnr3_input_family": "\"auto\"" }
+    }
+  ]
+}
