@@ -31,6 +31,24 @@ The verified USA image is 7,834,892,288 bytes with CRC32 `88c9f9de`. The launche
 
 The authoritative record is `config/input-manifest.json` in the source, or `support/input-manifest.json` in a runtime package. Other editions are unsupported.
 
+## RecompLauncher
+
+1. Install Python 3.12+ and a Vulkan 1.3 driver. In [RecompLauncher](https://recomplauncher.com/game/fight-night-round-3-recomp), install the game and open **Easy Setup**.
+2. Choose the verified USA ISO or a complete, unmodified extraction containing `default.xex`. Keep the source separate from the installation. Allow 5 GiB plus cache space for the imported files.
+3. Choose **Play**. Setup keeps its own copy for updates. If the application closes during setup, run Easy Setup again. If a file is missing from the imported copy, select the original again. Back up any incomplete copies before removing them.
+4. Change graphics or button prompts on the game page with the game closed. The in-game menu also supports action remapping. A new Big Picture profile defaults to fullscreen.
+
+RecompLauncher supplies the path to `recompdata`. The game uses the same layout on both systems.
+
+| Location under `recompdata` | Contents |
+| --- | --- |
+| `user` | Profiles, saves, local achievements and `port-settings.toml`. This is the save backup folder. |
+| `game-data` | The private game files used for Play and later setup runs. |
+| `cache` | Shader caches, menu artwork and controller glyphs. |
+| `logs` | Runtime logs and launch records. |
+
+**Moving a standalone profile.** Close the game and back up both user folders. The standalone defaults are `%LOCALAPPDATA%\fnr3\user` on Windows and `~/.local/share/fnr3` on Linux. Use your custom path if you changed it. In RecompLauncher choose **Open Saves and Settings**. Copy the profile directory containing `454107DE` to that folder, preserving its name and contents. Keep both backups if a profile with that name already exists. You may also copy `port-settings.toml` and your `achievements` folder. Leave `installation.json`, game files, logs and caches where they are. Setup never imports your standalone profile automatically.
+
 ## First launch on Linux
 
 Keep your original disc image separate from the package. From the Linux package directory, run:
@@ -82,7 +100,7 @@ The default extracted-data directory is `${XDG_DATA_HOME:-~/.local/share}/fnr3/g
 
 On Windows, the default extracted-data directory is `%LOCALAPPDATA%\fnr3\user\game-data`.
 
-## Settings and updates
+## Standalone settings and updates
 
 Open **OPTIONS → GRAPHICS**. Choose resolution, fullscreen, FXAA, texture filtering, frame rate, controller family and action bindings. Select **FRAME RATE** to cap Vulkan output at 30 or 60 FPS. **SAVE** stores your choices. **SAVE AND RESTART** applies them through the launcher. The display can stay at its own refresh rate. Returning without saving discards pending edits. Use the native footer's return action; there is no separate Back row.
 
