@@ -38,3 +38,28 @@ jobs:
           done
           g++ -std=c++23 -O2 -DNDEBUG -pthread -DFNR3_FRAME_TIMES_NO_GUEST_HOOK -Isrc src/port_frame_times.cpp tests/port_frame_times_contract.cpp -o /tmp/port_frame_times_contract
           /tmp/port_frame_times_contract /tmp/port-frame-times.jsonl
+      - name: Test the native launcher without proprietary game files
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="$RUNNER_TEMP/launcher-sdk"
+          build="$RUNNER_TEMP/launcher-build"
+          mkdir -p "$sdk/thirdparty/crypto" "$sdk/thirdparty/inja/third_party/include/nlohmann"
+          cd "$sdk"
+          rex=https://raw.githubusercontent.com/rexglue/rexglue-sdk/f5337cdc947ff6d4c4196737e2c807a48f2a1fc2
+          inja=https://raw.githubusercontent.com/pantor/inja/7d1b4600b68595085a949743331c2e5673f511ea
+          for name in sha256.cpp sha256.h; do
+            curl --retry 3 -fsSL "$rex/thirdparty/crypto/$name" -o "thirdparty/crypto/$name"
+          done
+          curl --retry 3 -fsSL "$inja/third_party/include/nlohmann/json.hpp" -o thirdparty/inja/third_party/include/nlohmann/json.hpp
+          sha256sum -c - <<'CHECKSUMS'
+          16065f6ad1228f7d35a4023da2ab3e59dc7b2a677401c87a00a1333bcc4a462f  thirdparty/crypto/sha256.cpp
+          1d1c6a178ad51b929ac83d6c5637feb9a5f8cc19c79ca7c5c5ec19d4460d7fec  thirdparty/crypto/sha256.h
+          9bea4c8066ef4a1c206b2be5a36302f8926f7fdc6087af5d20b417d0cf103ea6  thirdparty/inja/third_party/include/nlohmann/json.hpp
+          CHECKSUMS
+          cd "$GITHUB_WORKSPACE"
+          cmake -S tools/native-launcher -B "$build" -DREXSDK_DIR="$sdk" -DFNR3_LAUNCHER_TESTS=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$build" --parallel 2
+          ctest --test-dir "$build" --output-on-failure
+          python -m unittest discover -s tests -p test_native_platform.py
+          python -m unittest discover -s tests -p test_native_frontend.py

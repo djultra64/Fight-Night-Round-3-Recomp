@@ -290,18 +290,10 @@ class Assembler:
         return bytes(self.data)
 
 
-def patch_main_menu(data: bytes) -> bytes:
-    # The retail QUIT route requests a fn2k6-local movie that is not shipped.
-    # Handle only the new item directly; original indices 0..5 resume unchanged.
-    start, end, root_pointer = 0xafec, 0xdf4c, 0x4320
-    position = 0xce55  # after getSelection->int->register4, before route/context
-    if u32(data, root_pointer) != start:
-        raise ValueError('unexpected main-menu action pointer')
-    actions = decode_actions(data, start, end)
-    boundaries = {a.offset for a in actions} | {end}
-    if any(a.target not in boundaries for a in actions if a.target is not None):
-        raise ValueError('original main-menu branch target is not an instruction')
-    output = bytearray(data)
+def assemble_main_menu(size: int):
+    """Assemble port-owned strings/actions with one empty register slot."""
+    start, position = 0xafec, 0xce55  # after getSelection->int->register4
+    output = bytearray(size)
     strings = {}
     for value in ('AptTaskMessages', 'Quit'):
         output.extend(bytes((-len(output)) % 4))
@@ -311,7 +303,7 @@ def patch_main_menu(data: bytes) -> bytes:
     # Index arrays are rewritten in-place by the native loader. The new push
     # must own its slot; sharing original ed6c would fix up the same slot twice.
     register_push_table = len(output)
-    output.extend(data[0xed6c:0xed70])
+    output.extend(bytes(4))
     clone_start = len(output)
     delta = clone_start - start
     handler = Assembler(position + delta)
@@ -329,6 +321,25 @@ def patch_main_menu(data: bytes) -> bytes:
     imm = align4(handler.address + branch_offset + 1) - handler.address
     struct.pack_into('>i', code, imm, handler.address + len(code) - (handler.address + imm + 4))
 
+    return bytes(output[size:]), [(position, bytes(code))]
+
+
+def patch_main_menu(data: bytes) -> bytes:
+    # The retail QUIT route requests a fn2k6-local movie that is not shipped.
+    # Handle only the new item directly; original indices 0..5 resume unchanged.
+    start, end, root_pointer = 0xafec, 0xdf4c, 0x4320
+    if u32(data, root_pointer) != start:
+        raise ValueError('unexpected main-menu action pointer')
+    actions = decode_actions(data, start, end)
+    boundaries = {a.offset for a in actions} | {end}
+    if any(a.target not in boundaries for a in actions if a.target is not None):
+        raise ValueError('original main-menu branch target is not an instruction')
+    prefix, ((position, code),) = assemble_main_menu(len(data))
+    output = bytearray(data + prefix)
+    output[-4:] = data[0xed6c:0xed70]
+    clone_start = len(output)
+    delta = clone_start - start
+
     def relocated(address):
         return address + delta + (len(code) if address >= position else 0)
 
@@ -343,7 +354,7 @@ def patch_main_menu(data: bytes) -> bytes:
                              u32(data, action.size_field) + extra)
     output.extend(clone)
     struct.pack_into('>I', output, root_pointer, clone_start)
-    output.extend(b'FNR3_PORT_MAIN_MENU_V1\0' + struct.pack('>IIII', clone_start, len(clone), handler.address, len(code)))
+    output.extend(b'FNR3_PORT_MAIN_MENU_V1\0' + struct.pack('>IIII', clone_start, len(clone), position + delta, len(code)))
     result = bytes(output)
     inspect_main_menu_patch(result)
     return result
@@ -620,25 +631,20 @@ def graphics_event_handler(script, register_table):
     script.label('retail')
 
 
-def patch_options(data: bytes) -> bytes:
-    start, end, root_pointer = 0xe9ec, 0x1453d, 0x3ca4
+def assemble_options(size: int):
+    """Assemble Graphics and binding actions with empty REG8 and REG7 slots."""
+    start = 0xe9ec
     row_position, event_position, handler_position, definitions_position = 0xebcc, 0xed84, 0xee89, 0x1453c
-    if u32(data, root_pointer) != start: raise ValueError('unexpected Options action pointer')
-    actions = decode_actions(data, start, end)
-    boundaries = {a.offset for a in actions} | {end}
-    if any(a.target not in boundaries for a in actions if a.target is not None):
-        raise ValueError('original Options branch target is not an instruction')
-    output = bytearray(data); strings = {}
+    output = bytearray(size); strings = {}
     for value in graphics_strings():
         output.extend(bytes((-len(output)) % 4)); strings[value] = len(output)
         output.extend(value.encode('ascii') + b'\0')
     output.extend(bytes((-len(output)) % 4))
     register_tables = []
     # REG8 used by event interception; REG7 by native retail route guard.
-    field = align4(0xedd6 + 1); source = u32(data, field + 4)
-    for _ in range(8): register_tables.append(len(output)); output.extend(data[source:source+4])
+    for _ in range(8): register_tables.append(len(output)); output.extend(bytes(4))
     selected_tables = []
-    for _ in range(2): selected_tables.append(len(output)); output.extend(data[0x15944:0x15948])
+    for _ in range(2): selected_tables.append(len(output)); output.extend(bytes(4))
     clone_start = len(output); delta = clone_start - start
     inserts = []
     def script_at(position): return NativeScript(position + delta + sum(len(c) for _, c in inserts), strings)
@@ -674,6 +680,21 @@ def patch_options(data: bytes) -> bytes:
     struct.pack_into('>I', definitions.data, header+12, len(refresh_code))
     definitions.emit(0x4f)
     inserts.append((definitions_position, definitions.finish()))
+    return bytes(output[size:]), inserts
+
+
+def patch_options(data: bytes) -> bytes:
+    start, end, root_pointer = 0xe9ec, 0x1453d, 0x3ca4
+    if u32(data, root_pointer) != start: raise ValueError('unexpected Options action pointer')
+    actions = decode_actions(data, start, end)
+    boundaries = {a.offset for a in actions} | {end}
+    if any(a.target not in boundaries for a in actions if a.target is not None):
+        raise ValueError('original Options branch target is not an instruction')
+    prefix, inserts = assemble_options(len(data))
+    output = bytearray(data + prefix)
+    source = u32(data, align4(0xedd6 + 1) + 4)
+    output[-40:] = data[source:source+4] * 8 + data[0x15944:0x15948] * 2
+    clone_start = len(output); delta = clone_start - start
     def relocated(address): return address+delta+sum(len(c) for p,c in inserts if p <= address)
     clone = bytearray(); cursor = start
     for where, code in inserts: clone.extend(data[cursor:where]); clone.extend(code); cursor = where
@@ -876,16 +897,10 @@ def cac_save_function(script: NativeScript, name: str):
         raise ValueError('unknown required-save helper')
 
 
-def patch_cac(data: bytes, constants: bytes) -> bytes:
-    start, end = 0xffb4, 0x12e0f
-    root_pointer = movie_init_action_pointer(data, constants, 156)
-    if u32(data, root_pointer) != start:
-        raise ValueError('unexpected CAC class action pointer')
-    actions = decode_actions(data, start, end)
-    boundaries = {a.offset for a in actions} | {end}
-    if any(a.target not in boundaries for a in actions if a.target is not None):
-        raise ValueError('original CAC branch target is not an instruction')
-    output = bytearray(data); strings = {}
+def assemble_cac(size: int):
+    """Assemble the port's profile-save helpers without reading the movie."""
+    start = 0xffb4
+    output = bytearray(size); strings = {}
     for value in cac_save_strings():
         output.extend(bytes((-len(output)) % 4)); strings[value] = len(output)
         output.extend(value.encode('ascii') + b'\0')
@@ -904,7 +919,6 @@ def patch_cac(data: bytes, constants: bytes) -> bytes:
         fresh = script_at(entry); fresh.call(('cac',), '_fnr3BeginBoxerEdit')
         inserts.append((entry, fresh.finish()))
     definitions = script_at(0x12e0e)
-    definitions_start = definitions.address
     for name in CAC_SAVE_HELPERS:
         definitions.global_path('cac'); definitions.string(name)
         definitions.emit(0x9b)
@@ -917,6 +931,21 @@ def patch_cac(data: bytes, constants: bytes) -> bytes:
         struct.pack_into('>I', definitions.data, header + 12, len(code))
         definitions.emit(0x4f)
     inserts.append((0x12e0e, definitions.finish()))
+    return bytes(output[size:]), inserts
+
+
+def patch_cac(data: bytes, constants: bytes) -> bytes:
+    start, end = 0xffb4, 0x12e0f
+    root_pointer = movie_init_action_pointer(data, constants, 156)
+    if u32(data, root_pointer) != start:
+        raise ValueError('unexpected CAC class action pointer')
+    actions = decode_actions(data, start, end)
+    boundaries = {a.offset for a in actions} | {end}
+    if any(a.target not in boundaries for a in actions if a.target is not None):
+        raise ValueError('original CAC branch target is not an instruction')
+    prefix, inserts = assemble_cac(len(data))
+    output = bytearray(data + prefix)
+    clone_start = len(output); delta = clone_start - start
     def relocated(address):
         return address + delta + sum(len(c) for p, c in inserts if p <= address)
     clone = bytearray(); cursor = start
@@ -932,6 +961,7 @@ def patch_cac(data: bytes, constants: bytes) -> bytes:
             struct.pack_into('>I', clone, relocated(action.size_field) - clone_start,
                 u32(data, action.size_field) + extra)
     output.extend(clone); struct.pack_into('>I', output, root_pointer, clone_start)
+    definitions_start = relocated(inserts[-1][0]) - len(inserts[-1][1])
     output.extend(CAC_SAVE_MARKER + struct.pack('>III', clone_start, len(clone), definitions_start))
     patched = bytes(output); inspect_cac_patch(patched, constants); return patched
 

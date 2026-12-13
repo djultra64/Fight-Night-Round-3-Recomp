@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.8
+
+- Replace the Python runtime scripts in the Windows and Linux downloads with a native installer and launcher. First-run setup, RecompLauncher, Play, diagnostics and Save and Restart run without a Python installation.
+- Verify the original game data and generate menus and controller prompts locally. Preserve existing paths for saves, preferences, caches and registered installations.
+- Keep the launcher entry points, supported disc and extracted-folder inputs, 30/60 FPS options and game engine behavior from 1.0.7. See the [release notes](docs/beta/release-notes-1.0.8.md).
+
 ## 1.0.7
 
 - Add RecompLauncher Easy Setup and Play for a verified USA Xbox 360 ISO or extracted folder in the Linux and Windows archives.

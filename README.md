@@ -4,7 +4,7 @@
 
 <a href="https://recomplauncher.com/game/fight-night-round-3-recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-**Version 1.0.7 · Project work by [djultra64](https://github.com/djultra64)**
+**Version 1.0.8 · Project work by [djultra64](https://github.com/djultra64)**
 
 ### Gameplay trailer
 
@@ -14,11 +14,11 @@ https://github.com/user-attachments/assets/ddfc5400-6c47-49b4-bbb3-c1382c798ee5
 
 ## How to play
 
-1. Bring your own **USA Xbox 360 ISO** or the complete extracted folder containing `default.xex`. Install Python 3.12 or newer and a Vulkan 1.3 driver.
+1. Bring your own **USA Xbox 360 ISO** or the complete extracted folder containing `default.xex`. Use a current Vulkan 1.3 graphics driver. The Windows and Linux downloads run without Python.
 2. [Open the game in RecompLauncher](https://recomplauncher.com/game/fight-night-round-3-recomp), install it and select your copy in **Easy Setup**.
 3. Choose **Play**. You can adjust graphics and controller prompts on the game page.
 
-Prefer a standalone download? [Get the Windows ZIP or Linux tar.gz](https://github.com/djultra64/Fight-Night-Round-3-Recomp/releases/latest) and follow the [standalone instructions](#get-started). RecompLauncher uses separate saves. [Moving a profile](docs/beta/installation.md#recomplauncher) · [Release notes](docs/beta/release-notes-1.0.7.md)
+Prefer a standalone download? [Get the Windows ZIP or Linux tar.gz](https://github.com/djultra64/Fight-Night-Round-3-Recomp/releases/latest) and follow the [standalone instructions](#get-started). RecompLauncher uses separate saves. [Moving a profile](docs/beta/installation.md#recomplauncher) · [Release notes](docs/beta/release-notes-1.0.8.md)
 
 An unofficial PC recompilation of Fight Night Round 3 for Xbox 360, built with ReXGlue and the Xenos renderer: Vulkan on Linux and Windows. Version 1.0 brings native 60 FPS gameplay while preserving the original gameplay speed, with configurable resolution and a native settings interface.
 
@@ -39,7 +39,13 @@ Read the [known issues](docs/beta/known-issues.md) before installing. Downloads 
 
 These are planned areas of work; online play is not currently supported.
 
-## New in 1.0.7
+## New in 1.0.8
+
+- **No Python installation required.** Both downloads include a native launcher for setup, Play and **SAVE AND RESTART**.
+- Keep your existing installation paths, settings and saves. Extract the new download to a fresh folder and use `launch.cmd` on Windows or `./launch.sh` on Linux.
+- RecompLauncher still accepts your own USA disc image or extracted folder. You can keep your existing `recompdata` directory.
+
+## Previous improvements in 1.0.7
 
 - Easy Setup and Play in RecompLauncher on Windows and Linux, with local verification of your own copy.
 - Six settings on the game page, initial fullscreen in Big Picture and shortcuts to saves and logs.
@@ -108,7 +114,7 @@ Windows (PowerShell):
 .\launch.cmd
 ```
 
-Both packages require Python 3.12+ and an x86-64-v2 CPU. Linux requires a Vulkan 1.3 capable GPU/driver; Windows requires Windows 10 or 11 x64 and a Vulkan 1.3 capable GPU/driver. First-run setup prompts for your own supported USA ISO, verifies it and prepares a private installation before starting the game. Allow at least 5 GiB of free space plus room for caches. Follow [installation and first launch](docs/beta/installation.md) for requirements and exact supported input hashes. To build from source, use the [build guide](docs/beta/building.md).
+Both packages require an x86-64-v2 CPU. Linux requires a Vulkan 1.3 capable GPU/driver; Windows requires Windows 10 or 11 x64 and a Vulkan 1.3 capable GPU/driver. First-run setup prompts for your own supported USA ISO, verifies it and prepares a private installation before starting the game. Allow at least 5 GiB of free space plus room for caches. Follow [installation and first launch](docs/beta/installation.md) for requirements and exact supported input hashes. To build from source, use the [build guide](docs/beta/building.md).
 
 For an existing supported extraction, pass its location instead:
 
@@ -137,6 +143,7 @@ PRs and forks improving frame pacing, performance or correct higher frame rates 
 - [Controls and controller prompts](docs/beta/controls.md)
 - [Known issues](docs/beta/known-issues.md)
 - [Troubleshooting](docs/beta/troubleshooting.md)
+- [Version 1.0.8 release notes](docs/beta/release-notes-1.0.8.md)
 - [Version 1.0.7 release notes](docs/beta/release-notes-1.0.7.md)
 - [Version 1.0.6 release notes](docs/beta/release-notes-1.0.6.md)
 - [Version 1.0.5 release notes](docs/beta/release-notes-1.0.5.md)

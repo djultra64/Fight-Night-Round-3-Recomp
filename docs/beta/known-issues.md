@@ -1,6 +1,6 @@
-# Known issues — 1.0.7
+# Known issues — 1.0.8
 
-RecompLauncher keeps its own copy and saves under `recompdata`. Back up standalone saves before [moving a profile](installation.md#recomplauncher). Python 3.12+ must be available to the launcher on both systems.
+RecompLauncher keeps its own copy and saves under `recompdata`. Back up standalone saves before [moving a profile](installation.md#recomplauncher). If an older launcher asks for Python, extract the complete 1.0.8 download to a new directory and update any shortcuts to use its launcher.
 
 The game caps Vulkan presentation at the selected 30 or 60 FPS. A high-refresh display can keep its usual refresh rate. Intros retain their stock 30 FPS cadence, crowd animation uses fractional advancement, and replay updates use elapsed time to preserve slow motion. Complete game compatibility and uninterrupted play are not guaranteed.
 

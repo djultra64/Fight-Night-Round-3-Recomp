@@ -23,8 +23,8 @@ class LauncherPackages(unittest.TestCase):
         build = load_tool('port_build')
         release = load_tool('release_archive')
         for target, start, artifacts in (
-                ('win-amd64', 'launch.cmd', ['fnr3.exe', 'rexruntime.dll', 'rexgpu-xenos.dll']),
-                ('linux-amd64', 'launch.sh', ['fnr3', 'librexruntime.so', 'librexgpu-xenos.so'])):
+                ('win-amd64', 'launch.cmd', ['fnr3.exe', 'fnr3-launcher.exe', 'rexruntime.dll', 'rexgpu-xenos.dll']),
+                ('linux-amd64', 'launch.sh', ['fnr3', 'fnr3-launcher', 'librexruntime.so', 'librexgpu-xenos.so'])):
             with self.subTest(target=target), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 home, sdk, project, work = build.layout(target, root)
@@ -46,7 +46,12 @@ class LauncherPackages(unittest.TestCase):
                         patch.object(build, 'bundle_installer'):
                     build.package_port(target, package)
                 files = json.loads((package / 'package-manifest.json').read_text())['files']
-                for name in ('recomplauncher.json', 'launcher_setup.py', 'launch.py', start):
+                self.assertFalse(any(Path(f).suffix.lower() in {'.py', '.pyc', '.pyw', '.pyd'} for f in files))
+                self.assertFalse(any('python' in Path(f).name.lower() for f in files))
+                self.assertIn(artifacts[1], (package / start).read_text())
+                self.assertNotIn('python', (package / start).read_text().lower())
+                self.assertNotIn('Requires Python', (package / 'README.txt').read_text())
+                for name in ('recomplauncher.json', 'support/original-glyph-hashes.json', artifacts[1], start):
                     self.assertIn(name, files)
                     self.assertEqual(files[name], build.sha(package / name))
                 profile = json.loads((package / 'recomplauncher.json').read_text(encoding='utf-8'))
@@ -61,5 +66,5 @@ class LauncherPackages(unittest.TestCase):
                 else:
                     with tarfile.open(archive) as content:
                         names = content.getnames()
-                for name in ('recomplauncher.json', 'launcher_setup.py', start, artifacts[0]):
+                for name in ('recomplauncher.json', 'support/original-glyph-hashes.json', start, *artifacts):
                     self.assertIn('game/' + name, names)
