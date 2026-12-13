@@ -19,7 +19,7 @@ PUBLIC_FILES = frozenset({
     'msvcp140_atomic_wait.dll', 'msvcp140_codecvt_ids.dll',
     'vcruntime140.dll', 'vcruntime140_1.dll', 'vcruntime140_threads.dll',
     'launch.sh', 'launch.cmd', 'launch.py', 'install.sh', 'install.cmd', 'install.py',
-    'build-record.json', 'package-manifest.json',
+    'build-record.json', 'package-manifest.json', 'recomplauncher.json', 'launcher_setup.py',
     'README.txt', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md',
     'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md',
     'tools/frontend_overrides.py', 'tools/port-input/build_glyph_overrides.py',

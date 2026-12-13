@@ -523,7 +523,9 @@ def package_port(target, output, dry_run=False):
         destination = output / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / name, destination)
-    shutil.copy2(ROOT / 'tools/port-build/launch.py', output / 'launch.py')
+    for name in ('launch.py', 'launcher_setup.py'):
+        shutil.copy2(ROOT / 'tools/port-build' / name, output / name)
+    shutil.copy2(ROOT / 'recomplauncher.json', output / 'recomplauncher.json')
     bundle_installer(output, target, licenses)
     if target == 'win-amd64':
         (output / 'launch.cmd').write_text(
@@ -562,7 +564,9 @@ def package_port(target, output, dry_run=False):
         'Original game assets are not included. Supply your verified supported USA game data.\n'
         'Requires Python 3.12+ and an x86-64-v2 CPU.\n'
         + platform_help +
-        'First launch also offers installation; no game data is downloaded.\n'
+        'RecompLauncher: use Easy Setup with your USA ISO or the complete folder containing default.xex.\n'
+        'RecompLauncher keeps its own data in recompdata. Standalone saves remain in their original location.\n'
+        'First launch also offers installation. No game data is downloaded.\n'
         'Existing extracted data: ' + launch_command + ' --game-data-root <absolute path>.\n'
         'Use --prepare-only to generate private overrides without opening the game.\n'
         'The supplied prep scripts verify original asset pins; derived assets remain private.\n'
