@@ -359,7 +359,9 @@ class PackageTests(unittest.TestCase):
         self.assertFalse(output.exists())
         run.assert_not_called()
         # Exercise an actual destination with spaces and preserve upstream notices.
-        for name in ('tools/frontend_overrides.py', 'tools/port-input/build_glyph_overrides.py', 'tools/port-build/launch.py', 'tools/port-input/original-glyph-hashes.json', 'config/input-manifest.json', 'tools/port-build/install.py', 'tools/port-build/install.sh', 'tools/port-build/install.cmd', '.cache/extract-xiso/LICENSE.TXT', 'build/iso-extractor/linux-amd64/extract-xiso', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'docs/beta/release-notes-' + pb.VERSION + '.md', 'docs/beta/installation.md'):
+        for name in ('tools/frontend_overrides.py', 'tools/port-input/build_glyph_overrides.py', 'tools/port-build/launch.py',
+                     'tools/port-build/launcher_setup.py', 'recomplauncher.json',
+                     'tools/port-input/original-glyph-hashes.json', 'config/input-manifest.json', 'tools/port-build/install.py', 'tools/port-build/install.sh', 'tools/port-build/install.cmd', '.cache/extract-xiso/LICENSE.TXT', 'build/iso-extractor/linux-amd64/extract-xiso', 'LICENSE', 'THIRD_PARTY_NOTICES.md', 'docs/beta/release-notes-' + pb.VERSION + '.md', 'docs/beta/installation.md'):
             destination = self.root / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_text('fixture source')
@@ -384,6 +386,8 @@ class PackageTests(unittest.TestCase):
         self.assertNotIn('generated/proprietary', public)
         self.assertFalse((output / 'sdk-inputs.json').exists())
         self.assertTrue((output / 'support/extract-xiso').is_file())
+        self.assertIn('recomplauncher.json', manifest['files'])
+        self.assertIn('launcher_setup.py', manifest['files'])
         self.assertIn('This product includes software developed by in <in@fishtank.com>.', (output / 'README.txt').read_text())
         self.assertTrue((output / 'LICENSE').is_file())
         self.assertTrue((output / 'THIRD_PARTY_NOTICES.md').is_file())
