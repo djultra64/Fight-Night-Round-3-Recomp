@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """Check the public source tree for private/proprietary inputs. Work: djultra64."""
 import argparse
+import hashlib
 from pathlib import Path
 import re
 
 FORBIDDEN_DIRECTORIES = {'.research', '.superpowers', '.cache', '.codex', '.codex-attachments', '.agents', '.release',
                          'assets', 'runtime', 'logs', 'build', 'dist', '__pycache__'}
 FORBIDDEN_EXTENSIONS = {'.iso', '.xex', '.xbe', '.big', '.rdc', '.dmp', '.core', '.pyc', '.xsh', '.xpso', '.fxo', '.spv'}
+# Reviewed images, pinned by content. Any other binary file is still rejected.
+APPROVED_IMAGES = {
+    'docs/images/gameplay.jpg': '86bc7d742520d8b9713f0f4abafd1364b1240ad19f74826b4896d03b62213918',
+}
 PRIVATE_TEXT = re.compile('alfredo' + r'lvera|Alfredo' + r' Olvera|/(?:var/)?home/[^/\s]+/|-----BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY-----|gh[opusr]_[A-Za-z0-9]{30,}', re.I)
 
 
@@ -30,6 +35,8 @@ def audit(root):
         if relative.parts[0] == 'generated' and relative.as_posix() != 'generated/rexglue.cmake':
             errors.append(str(relative) + ': generated guest content')
         raw = path.read_bytes()
+        if hashlib.sha256(raw).hexdigest() == APPROVED_IMAGES.get(relative.as_posix()):
+            continue
         try:
             text = raw.decode('utf-8')
         except UnicodeDecodeError:
@@ -47,6 +54,6 @@ if __name__ == '__main__':
     parser.add_argument('root', type=Path)
     args = parser.parse_args()
     try:
-        print('Public source boundary audit passed: ' + str(audit(args.root)) + ' text files.')
+        print('Public source boundary audit passed: ' + str(audit(args.root)) + ' files.')
     except ValueError as error:
         raise SystemExit(str(error))
