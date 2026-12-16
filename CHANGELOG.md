@@ -2,7 +2,7 @@
 
 ## 1.0.9
 
-- Write the reason to the log before the game closes after losing the graphics device. Add Vulkan result codes to submission, fence and sparse binding errors. This helps diagnose crashes and does not prevent them.
+- Write the reason to the log before the game closes after losing the graphics device. This helps diagnose crashes and does not prevent them.
 - Correct the cost of the resolution presets in the troubleshooting guide. See the [release notes](docs/beta/release-notes-1.0.9.md).
 
 ## 1.0.8
