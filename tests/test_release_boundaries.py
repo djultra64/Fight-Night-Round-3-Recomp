@@ -96,6 +96,25 @@ class ReleaseBoundaries(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'generated guest content'):
             audit.audit(source)
 
+    def test_source_audit_accepts_only_the_reviewed_image(self):
+        root = Path(__file__).resolve().parents[1]
+        spec = importlib.util.spec_from_file_location('release_audit', root / 'tools/release_audit.py')
+        audit = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(audit)
+        image = (root / 'docs/images/gameplay.jpg').read_bytes()
+        for name, data, allowed in (('docs/images/gameplay.jpg', image, True),
+                                    ('docs/images/gameplay.jpg', image + b'x', False),
+                                    ('docs/images/other.jpg', image, False)):
+            with self.subTest(name=name, size=len(data)), tempfile.TemporaryDirectory(dir=self.root) as folder:
+                path = Path(folder) / name
+                path.parent.mkdir(parents=True)
+                path.write_bytes(data)
+                if allowed:
+                    self.assertEqual(audit.audit(Path(folder)), 1)
+                else:
+                    with self.assertRaisesRegex(ValueError, 'non-text source file'):
+                        audit.audit(Path(folder))
+
     def test_source_audit_rejects_private_directories_and_shader_artifacts(self):
         spec = importlib.util.spec_from_file_location('release_audit', Path(__file__).resolve().parents[1] / 'tools/release_audit.py')
         audit = importlib.util.module_from_spec(spec)

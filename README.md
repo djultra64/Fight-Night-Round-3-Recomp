@@ -4,7 +4,7 @@
 
 <a href="https://recomplauncher.com/game/fight-night-round-3-recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-**Version 1.0.8 · Project work by [djultra64](https://github.com/djultra64)**
+**Version 1.0.9 · Project work by [djultra64](https://github.com/djultra64)**
 
 ![Arturo Gatti and Micky Ward in the ring in Fight Night Round 3 Recomp](docs/images/gameplay.jpg)
 
@@ -14,7 +14,7 @@
 2. [Open the game in RecompLauncher](https://recomplauncher.com/game/fight-night-round-3-recomp), install it and select your copy in **Easy Setup**.
 3. Choose **Play**. You can adjust graphics and controller prompts on the game page.
 
-Prefer a standalone download? [Get the Windows ZIP or Linux tar.gz](https://github.com/djultra64/Fight-Night-Round-3-Recomp/releases/latest) and follow the [standalone instructions](#get-started). RecompLauncher uses separate saves. [Moving a profile](docs/beta/installation.md#recomplauncher) · [Release notes](docs/beta/release-notes-1.0.8.md)
+Prefer a standalone download? [Get the Windows ZIP or Linux tar.gz](https://github.com/djultra64/Fight-Night-Round-3-Recomp/releases/latest) and follow the [standalone instructions](#get-started). RecompLauncher uses separate saves. [Moving a profile](docs/beta/installation.md#recomplauncher) · [Release notes](docs/beta/release-notes-1.0.9.md)
 
 An unofficial PC recompilation of Fight Night Round 3 for Xbox 360, built with ReXGlue and the Xenos renderer: Vulkan on Linux and Windows. Version 1.0 brings native 60 FPS gameplay while preserving the original gameplay speed, with configurable resolution and a native settings interface.
 
@@ -35,7 +35,11 @@ Read the [known issues](docs/beta/known-issues.md) before installing. Downloads 
 
 These are planned areas of work; online play is not currently supported.
 
-## New in 1.0.8
+## New in 1.0.9
+
+- If the game closes because it lost the graphics device, the log now says so and includes the Vulkan error code. This makes crash reports easier to diagnose. It does not prevent the crash.
+
+## Previous improvements in 1.0.8
 
 - **No Python installation required.** Both downloads include a native launcher for setup, Play and **SAVE AND RESTART**.
 - Keep your existing installation paths, settings and saves. Extract the new download to a fresh folder and use `launch.cmd` on Windows or `./launch.sh` on Linux.
@@ -139,7 +143,7 @@ PRs and forks improving frame pacing, performance or correct higher frame rates 
 - [Controls and controller prompts](docs/beta/controls.md)
 - [Known issues](docs/beta/known-issues.md)
 - [Troubleshooting](docs/beta/troubleshooting.md)
-- [Version 1.0.8 release notes](docs/beta/release-notes-1.0.8.md)
+- [Version 1.0.9 release notes](docs/beta/release-notes-1.0.9.md)
 - [Version 1.0.7 release notes](docs/beta/release-notes-1.0.7.md)
 - [Version 1.0.6 release notes](docs/beta/release-notes-1.0.6.md)
 - [Version 1.0.5 release notes](docs/beta/release-notes-1.0.5.md)
