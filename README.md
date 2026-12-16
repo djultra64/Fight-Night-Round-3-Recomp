@@ -6,11 +6,7 @@
 
 **Version 1.0.8 · Project work by [djultra64](https://github.com/djultra64)**
 
-### Gameplay trailer
-
-https://github.com/user-attachments/assets/ddfc5400-6c47-49b4-bbb3-c1382c798ee5
-
-*English · 20 seconds · Captured in v1.0.7*
+![Arturo Gatti and Micky Ward in the ring in Fight Night Round 3 Recomp](docs/images/gameplay.jpg)
 
 ## How to play
 
