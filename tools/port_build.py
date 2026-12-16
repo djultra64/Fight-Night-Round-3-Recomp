@@ -63,6 +63,7 @@ PATCHES = (
     'rexglue-sdk-fnr3-win-pacing.patch',
     'rexglue-sdk-vulkan-fence-batches.patch',
     'rexglue-sdk-fnr3-presentation.patch',
+    'rexglue-sdk-fnr3-fatal-log.patch',
 )
 TARGETS = {'Linux': 'linux-amd64', 'Windows': 'win-amd64'}
 MSVC_REDISTRIBUTABLES = frozenset({
