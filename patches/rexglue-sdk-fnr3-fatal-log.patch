@@ -1,15 +1,3 @@
-diff --git a/src/graphics/command_processor.cpp b/src/graphics/command_processor.cpp
-index 35d611b..95c4c53 100644
---- a/src/graphics/command_processor.cpp
-+++ b/src/graphics/command_processor.cpp
-@@ -229,6 +229,7 @@ void CommandProcessor::SetDesiredSwapPostEffect(SwapPostEffect swap_post_effect)
- 
- void CommandProcessor::WorkerThreadMain() {
-   if (!SetupContext()) {
-+    REXGPU_CRITICAL("Unable to set up the command processor, closing the game");
-     rex::FatalError("Unable to setup command processor internal state");
-     return;
-   }
 diff --git a/src/graphics/graphics_system.cpp b/src/graphics/graphics_system.cpp
 index 5f10ae5..325be0f 100644
 --- a/src/graphics/graphics_system.cpp
@@ -33,41 +21,6 @@ index 5f10ae5..325be0f 100644
    rex::FatalError("Graphics device lost (probably due to an internal error)");
  }
  
-diff --git a/src/graphics/vulkan/command_processor.cpp b/src/graphics/vulkan/command_processor.cpp
-index 3c024f8..d4ad759 100644
---- a/src/graphics/vulkan/command_processor.cpp
-+++ b/src/graphics/vulkan/command_processor.cpp
-@@ -5090,6 +5090,11 @@ void VulkanCommandProcessor::CheckSubmissionFenceAndDeviceLoss(uint64_t await_su
-       ++poll_count;
-       poll_cost.Result(int32_t(fence_status));
-       if (fence_status != VK_SUCCESS) {
-+        // VK_TIMEOUT only means that the GPU is still working.
-+        if (fence_status != VK_TIMEOUT) {
-+          REXGPU_ERROR("Failed to poll a Vulkan submission fence: result {}, completed {}, fences {}",
-+                       int32_t(fence_status), submission_completed_ + fences_awaited, fences_total);
-+        }
-         if (fence_status == VK_ERROR_DEVICE_LOST) {
-           device_lost_ = true;
-         }
-@@ -5471,7 +5476,7 @@ bool VulkanCommandProcessor::EndSubmission(bool is_swap) {
-             dfn.vkQueueBindSparse(queue_acquisition.queue(), 1, &bind_sparse_info, VK_NULL_HANDLE);
-       }
-       if (bind_sparse_result != VK_SUCCESS) {
--        REXGPU_ERROR("Failed to submit Vulkan sparse binds");
-+        REXGPU_ERROR("Failed to submit Vulkan sparse binds: result {}", int32_t(bind_sparse_result));
-         return false;
-       }
-       current_submission_wait_semaphores_.push_back(bind_sparse_semaphore);
-@@ -5541,7 +5546,8 @@ bool VulkanCommandProcessor::EndSubmission(bool is_swap) {
-       submit_cost.Result(int32_t(submit_result));
-     }
-     if (submit_result != VK_SUCCESS) {
--      REXGPU_ERROR("Failed to submit a Vulkan command buffer");
-+      REXGPU_ERROR("Failed to submit a Vulkan command buffer: result {}, submission {}, fences {}",
-+                   int32_t(submit_result), GetCurrentSubmission(), submissions_in_flight_fences_.size());
-       if (submit_result == VK_ERROR_DEVICE_LOST && !device_lost_) {
-         device_lost_ = true;
-         if (graphics_system_) {
 diff --git a/src/ui/presenter.cpp b/src/ui/presenter.cpp
 index 7360ed9..3c8d436 100644
 --- a/src/ui/presenter.cpp

@@ -5,7 +5,6 @@
 ## What changed since v1.0.8
 
 - The log records a lost graphics device before the game closes, even at the default log level.
-- Vulkan submission, fence and sparse binding errors now include their result code.
 - The troubleshooting guide has the correct relative cost of each resolution preset.
 
 This update does not fix the crashes reported at 1440p and 2160p. Gameplay timing, rendering, resolution options and the 30/60 FPS caps are unchanged.

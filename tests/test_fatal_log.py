@@ -14,15 +14,14 @@ PATCH = (ROOT / 'patches/rexglue-sdk-fnr3-fatal-log.patch').read_text(encoding='
 class FatalLogPatch(unittest.TestCase):
     def test_reason_is_logged_before_each_abort(self):
         hunks = [h for h in re.split(r'^@@.*$', PATCH, flags=re.M) if 'rex::FatalError(' in h]
-        self.assertEqual(len(hunks), 3)
+        self.assertEqual(len(hunks), 2)
         for hunk in hunks:
             self.assertLess(hunk.index('_CRITICAL('), hunk.index('rex::FatalError('))
 
-    def test_pending_fence_stays_silent(self):
-        poll = PATCH.split('Failed to poll a Vulkan submission fence', 1)[0]
-        self.assertTrue(poll.rstrip().endswith('REXGPU_ERROR("'))
-        self.assertIn('if (fence_status != VK_TIMEOUT) {', poll)
-
+    def test_code_that_runs_every_frame_is_untouched(self):
+        # A build that also logged there measured slower on Linux, cause unproven.
+        files = re.findall(r'^diff --git a/(\S+)', PATCH, flags=re.M)
+        self.assertEqual(files, ['src/graphics/graphics_system.cpp', 'src/ui/presenter.cpp'])
 
 @unittest.skipUnless(os.name == 'nt', 'Windows runtime contract')
 class FatalLogRuntime(unittest.TestCase):
