@@ -24,7 +24,7 @@ The Linux defaults are `$XDG_DATA_HOME/fnr3` (otherwise `~/.local/share/fnr3`) f
 
 ## Performance or timing looks wrong
 
-Start with 720p. Version 1.0 uses native 60 FPS gameplay while keeping intros at their stock 30 FPS cadence and preserving replay slow motion. The Vulkan renderer supports Mailbox/VSync presentation when available. Disable external frame caps and injected overlays while reproducing the issue. 900p and 1080p use the 1440p 2× render tier, so those output choices have similar rendering cost. A steady 60 FPS needs enough CPU/GPU headroom. Persistent caches and cached complete-pipeline prewarming reduce repeat compilation work; previously unseen content can still cause frame-time spikes. Higher presentation counts alone do not establish correct gameplay speed or smooth pacing. FXAA and texture filtering are available in GRAPHICS; original MSAA is read-only.
+Start with 720p. Version 1.0 uses native 60 FPS gameplay while keeping intros at their stock 30 FPS cadence and preserving replay slow motion. The Vulkan renderer supports Mailbox/VSync presentation when available. Disable external frame caps and injected overlays while reproducing the issue. 720p, 900p and 1080p use native canvases. 1440p and 1800p draw at 2× and 2160p at 3×, so they cost much more GPU time and memory. A steady 60 FPS needs enough CPU/GPU headroom. Persistent caches and cached complete-pipeline prewarming reduce repeat compilation work; previously unseen content can still cause frame-time spikes. Higher presentation counts alone do not establish correct gameplay speed or smooth pacing. FXAA and texture filtering are available in GRAPHICS; original MSAA is read-only.
 
 ## Wrong controller prompt
 
