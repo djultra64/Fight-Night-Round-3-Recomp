@@ -1,0 +1,74 @@
+diff --git a/include/rex/graphics/vulkan/fnr3_guest_queue.h b/include/rex/graphics/vulkan/fnr3_guest_queue.h
+new file mode 100644
+--- /dev/null
++++ b/include/rex/graphics/vulkan/fnr3_guest_queue.h
+@@ -0,0 +1,22 @@
++// How many guest frames may wait on the GPU. Work by djultra64.
++#pragma once
++#include <cstdint>
++
++namespace fnr3::guest_queue {
++// The SDK opens guest frame N once frame N - 3 has left the GPU. With the GPU
++// saturated, a host paint sits behind that whole queue. If the driver lets only
++// one paint be in flight, every paint advances depth - 1 images: at 3, one image
++// in two is never shown. At 2 all are, and an image is a frame younger.
++inline constexpr uint32_t kSdkDepth = 3, kShortDepth = 2;
++
++// Any other value is the SDK's rule.
++constexpr uint32_t Depth(uint32_t selected) noexcept {
++  return selected == kShortDepth ? kShortDepth : kSdkDepth;
++}
++
++// Slot, in a ring of kSdkDepth closed frames, of the frame to await before
++// opening `frame`. Slots of frames that never existed hold submission 0.
++constexpr uint32_t AwaitSlot(uint64_t frame, uint32_t depth) noexcept {
++  return uint32_t((frame + kSdkDepth - Depth(depth)) % kSdkDepth);
++}
++}  // namespace fnr3::guest_queue
+--- a/src/graphics/vulkan/command_processor.cpp
++++ b/src/graphics/vulkan/command_processor.cpp
+@@ -42,6 +42,7 @@
+ #include <rex/graphics/vulkan/command_processor.h>
+ #include <rex/graphics/vulkan/fnr3_readback_buffer_range.h>
+ #include <rex/graphics/vulkan/fnr3_frame_cost.h>
++#include <rex/graphics/vulkan/fnr3_guest_queue.h>
+ #include <rex/graphics/vulkan/pipeline_cache.h>
+ #include <rex/graphics/vulkan/render_target_cache.h>
+ #include <rex/graphics/vulkan/shader.h>
+@@ -75,6 +76,23 @@
+                     "Submit command buffer when PM4 primary buffer ends")
+     .lifecycle(rex::cvar::Lifecycle::kHotReload);
+ 
++REXCVAR_DEFINE_INT32(fnr3_guest_queue_frames, 2, "GPU/Vulkan",
++                     "FNR3 guest frames that may wait on the GPU, 2, or 3 as the SDK does")
++    .allowed({"2", "3"})
++    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
++
++namespace {
++// Command processor thread only. Read and logged once.
++uint32_t Fnr3GuestQueueDepth() {
++  static const uint32_t depth = [] {
++    const uint32_t frames = fnr3::guest_queue::Depth(uint32_t(REXCVAR_GET(fnr3_guest_queue_frames)));
++    REXLOG_INFO("FNR3 guest queue {} frames", frames);
++    return frames;
++  }();
++  return depth;
++}
++}  // namespace
++
+ REXCVAR_DEFINE_BOOL(vulkan_dynamic_rendering, true, "GPU/Vulkan",
+                     "Use VK_KHR_dynamic_rendering for Vulkan GPU emulation when supported by the "
+                     "device (falls back to render passes otherwise)")
+@@ -5233,8 +5251,11 @@
+   // resources early) and specifically for frames (not to queue too many), and
+   // await the availability of the current frame. Also check whether the device
+   // is still available, and whether the await was successful.
++  static_assert(::fnr3::guest_queue::kSdkDepth == kMaxFramesInFlight);
+   uint64_t await_submission =
+-      is_opening_frame ? closed_frame_submissions_[frame_current_ % kMaxFramesInFlight] : 0;
++      is_opening_frame ? closed_frame_submissions_[::fnr3::guest_queue::AwaitSlot(
++                             frame_current_, Fnr3GuestQueueDepth())]
++                       : 0;
+   CheckSubmissionFenceAndDeviceLoss(await_submission);
+   if (device_lost_ || submission_completed_ < await_submission) {
+     return false;

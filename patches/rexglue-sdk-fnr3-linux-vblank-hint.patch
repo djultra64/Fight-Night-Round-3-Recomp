@@ -1,0 +1,142 @@
+diff --git a/src/graphics/fnr3_linux_wait.h b/src/graphics/fnr3_linux_wait.h
+new file mode 100644
+--- /dev/null
++++ b/src/graphics/fnr3_linux_wait.h
+@@ -0,0 +1,68 @@
++// Bounded vblank waits for FNR3 on Linux. Project work by djultra64.
++#pragma once
++
++#include <algorithm>
++#include <atomic>
++#include <chrono>
++#include <condition_variable>
++#include <cstdint>
++#include <mutex>
++
++namespace fnr3::linux_pacing {
++// Tells the command processor when to repeat a WAIT_REG_MEM comparison. Only
++// that comparison may complete the packet. A missed hint costs at most the
++// original 1 ms poll, and a redundant one only repeats the comparison.
++class VblankHint final {
++ public:
++  VblankHint() = default;
++  VblankHint(const VblankHint&) = delete;
++  VblankHint& operator=(const VblankHint&) = delete;
++
++  // Read this before the guest value. A hint sent between that read and
++  // Wait() then ends the wait at once instead of being lost.
++  uint64_t Generation() const { return generation_.load(std::memory_order_acquire); }
++
++  void Notify() {
++    {
++      // The waiter checks and blocks under this mutex, so the change cannot
++      // fall between its check and its sleep.
++      std::lock_guard lock(mutex_);
++      generation_.fetch_add(1, std::memory_order_release);
++    }
++    changed_.notify_all();
++  }
++
++  void Wait(uint64_t generation) {
++    std::unique_lock lock(mutex_);
++    changed_.wait_for(lock, std::chrono::milliseconds(1),
++                      [&] { return Generation() != generation; });
++  }
++
++ private:
++  std::atomic<uint64_t> generation_{0};
++  std::mutex mutex_;
++  std::condition_variable changed_;
++};
++
++inline VblankHint& Hint() {
++  // Never destroyed. A process that exits without GraphicsSystem::Shutdown
++  // still has the command processor waiting while static destructors run.
++  static VblankHint& hint = *new VblankHint;
++  return hint;
++}
++
++// Sleeps until the next vblank or for the original 1 ms poll, whichever comes
++// first. The caller's loop stays authoritative for guest time and catch-up.
++// Returns false if the caller must use its original sleep.
++template <class Clock, class Sleep>
++bool PollUntilVblank(uint64_t start, uint64_t interval, uint64_t frequency, Sleep&& sleep) {
++  if (!frequency || Clock::guest_time_scalar() != 1.0)
++    return false;
++  const uint64_t elapsed = Clock::QueryGuestTickCount() - start;
++  if (elapsed < interval) {
++    const double us = double(interval - elapsed) * 1000000.0 / double(frequency);
++    sleep(std::chrono::microseconds(int64_t(std::clamp(us, 1.0, 1000.0))));
++  }
++  return true;
++}
++}  // namespace fnr3::linux_pacing
+diff --git a/src/graphics/command_processor.cpp b/src/graphics/command_processor.cpp
+--- a/src/graphics/command_processor.cpp
++++ b/src/graphics/command_processor.cpp
+@@ -37,6 +37,9 @@
+ #include <rex/system/kernel_state.h>
+ #include <rex/system/user_module.h>
+ 
++#if defined(__linux__)
++#include "fnr3_linux_wait.h"
++#endif
+ #if defined(_WIN32)
+ #include "fnr3_win_pacing.h"
+ REXCVAR_DEFINE_BOOL(fnr3_win_pacing, true, "GPU",
+@@ -1046,6 +1049,9 @@
+ 
+   bool matched = false;
+   do {
++#if defined(__linux__)
++    const uint64_t vblank_hint = ::fnr3::linux_pacing::Hint().Generation();
++#endif
+     uint32_t value = 0;
+     if (is_memory) {
+       value =
+@@ -1094,6 +1100,10 @@
+         } else {
+ #if defined(_WIN32)
+           if (!REXCVAR_GET(fnr3_win_pacing) || !::fnr3::win_pacing::WaitForRegister(wait))
++#elif defined(__linux__)
++          if (wait == 0x100) {
++            ::fnr3::linux_pacing::Hint().Wait(vblank_hint);
++          } else
+ #endif
+           {
+             rex::thread::Sleep(std::chrono::milliseconds(wait / 0x100));
+diff --git a/src/graphics/graphics_system.cpp b/src/graphics/graphics_system.cpp
+--- a/src/graphics/graphics_system.cpp
++++ b/src/graphics/graphics_system.cpp
+@@ -31,6 +31,9 @@
+ #include <rex/ui/window.h>
+ #include <rex/ui/windowed_app_context.h>
+ 
++#if defined(__linux__)
++#include "fnr3_linux_wait.h"
++#endif
+ #if defined(_WIN32)
+ #include "fnr3_win_pacing.h"
+ REXCVAR_DECLARE(bool, fnr3_win_pacing);
+@@ -180,12 +183,21 @@
+             MarkVblank();
+ #if defined(_WIN32)
+             if (wake) SetEvent(wake);
++#elif defined(__linux__)
++            ::fnr3::linux_pacing::Hint().Notify();
+ #endif
+             last_frame_time += interval_ticks;
+           }
+ #if defined(_WIN32)
+           if (interval_ticks == vsync_interval_ticks &&
+               timer.UntilVblank<chrono::Clock>(last_frame_time, interval_ticks, guest_tick_frequency)) {
++            continue;
++          }
++#elif defined(__linux__)
++          if (interval_ticks == vsync_interval_ticks &&
++              ::fnr3::linux_pacing::PollUntilVblank<chrono::Clock>(
++                  last_frame_time, interval_ticks, guest_tick_frequency,
++                  [](std::chrono::microseconds duration) { rex::thread::Sleep(duration); })) {
+             continue;
+           }
+ #endif

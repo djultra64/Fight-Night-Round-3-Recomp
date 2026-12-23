@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.10
+
+- Keep even frame times in fights at 60 FPS. A slightly late frame no longer waits for another full display interval, and the frame limit keeps its rhythm after it.
+- Keep fights at their real speed when a computer cannot reach 60 FPS. They used to run in slow motion. Measured at about 42 images per second.
+- Draw 720p, 1080p, 1440p and 2160p on native canvases of exactly that size. Settings saved with 900p or 1800p change to 1080p or 2160p at the first launch, with a notice and a copy of the previous file.
+- Use less CPU on Linux while the game waits for the graphics card and when it tracks memory writes.
+- Write a short performance summary to the local log of every launch, and remove the account name and home folder from it when the game closes. See the [release notes](docs/beta/release-notes-1.0.10.md).
+
 ## 1.0.9
 
 - Write the reason to the log before the game closes after losing the graphics device. This helps diagnose crashes and does not prevent them.

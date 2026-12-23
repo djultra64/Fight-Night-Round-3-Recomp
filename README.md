@@ -4,7 +4,7 @@
 
 <a href="https://recomplauncher.com/game/fight-night-round-3-recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-**Version 1.0.9 · Project work by [djultra64](https://github.com/djultra64)**
+**Version 1.0.10 · Project work by [djultra64](https://github.com/djultra64)**
 
 ![Arturo Gatti and Micky Ward in the ring in Fight Night Round 3 Recomp](docs/images/gameplay.jpg)
 
@@ -14,7 +14,7 @@
 2. [Open the game in RecompLauncher](https://recomplauncher.com/game/fight-night-round-3-recomp), install it and select your copy in **Easy Setup**.
 3. Choose **Play**. You can adjust graphics and controller prompts on the game page.
 
-Prefer a standalone download? [Get the Windows ZIP or Linux tar.gz](https://github.com/djultra64/Fight-Night-Round-3-Recomp/releases/latest) and follow the [standalone instructions](#get-started). RecompLauncher uses separate saves. [Moving a profile](docs/beta/installation.md#recomplauncher) · [Release notes](docs/beta/release-notes-1.0.9.md)
+Prefer a standalone download? [Get the Windows ZIP or Linux tar.gz](https://github.com/djultra64/Fight-Night-Round-3-Recomp/releases/latest) and follow the [standalone instructions](#get-started). RecompLauncher uses separate saves. [Moving a profile](docs/beta/installation.md#recomplauncher) · [Release notes](docs/beta/release-notes-1.0.10.md)
 
 An unofficial PC recompilation of Fight Night Round 3 for Xbox 360, built with ReXGlue and the Xenos renderer: Vulkan on Linux and Windows. Version 1.0 brings native 60 FPS gameplay while preserving the original gameplay speed, with configurable resolution and a native settings interface.
 
@@ -35,7 +35,16 @@ Read the [known issues](docs/beta/known-issues.md) before installing. Downloads 
 
 These are planned areas of work; online play is not currently supported.
 
-## New in 1.0.9
+## New in 1.0.10
+
+- **Smoother fights at 60 FPS.** A slightly late frame no longer turns into a longer hitch.
+- **Real fight speed below 60 FPS.** Fights no longer run in slow motion when a computer cannot reach 60. We measured this at about 42 images per second.
+- **Four native resolutions:** 720p, 1080p, 1440p and 2160p, each drawn at exactly that size. Settings saved with 900p or 1800p change to 1080p or 2160p.
+- **Less CPU use on Linux**, and a short performance summary in the local log of every launch.
+
+See the [release notes](docs/beta/release-notes-1.0.10.md) for the measurements and known limits.
+
+## Previous improvements in 1.0.9
 
 - If the game closes because it lost the graphics device, the log now says so and includes the Vulkan error code. This makes crash reports easier to diagnose. It does not prevent the crash.
 
@@ -78,23 +87,23 @@ Full career coverage and sustained-performance validation remain ongoing. Repeat
 
 Window resolution now uses physical pixels across desktop scaling and monitor changes. Draws wait for the Vulkan pipeline they need, while cached pipelines prepare in the background.
 
-OPTIONS reopens correctly after leaving the menu, and confirming a custom boxer saves the active profile. Each launch keeps its own diagnostic log; `--diagnostics` adds startup details and optional Windows crash dumps.
+OPTIONS reopens correctly after leaving the menu, and confirming a custom boxer saves the active profile. Each launch keeps its own local log with a performance summary; `--diagnostics` adds startup details and optional Windows crash dumps.
 
 Thanks to **fransisigoswho** for reporting the startup, missing rendering and desktop scaling issues that helped guide these improvements.
 
 ## Features
 
 - Native **OPTIONS → GRAPHICS** page with resolution, fullscreen, FXAA, texture filtering and 30/60 FPS selection.
-- A single resolution selector: 720p, 900p, 1080p, 1440p, 1800p and 2160p. The default is 720p.
+- A single resolution selector: 720p, 1080p, 1440p and 2160p. The default is 720p.
 - Native 60 FPS gameplay with original gameplay speed, stock-rate 30 FPS intros, and 60 FPS replays with elapsed-time updates that preserve slow motion.
 - Vulkan presentation and persistent shader/pipeline caching, with parallel compilation and prewarming of cached complete pipelines to reduce repeat compilation stalls.
 - **SAVE**, **SAVE AND RESTART**, and **QUIT GAME** integrated into the game's menus.
 - Automatic prompts for the last active device, Xbox/PlayStation/Nintendo Switch families, manual family selection, and 14 optional action bindings.
 - Local preparation of the native frontend and controller glyphs from verified user-owned assets.
 
-The 720p, 900p and 1080p presets use native game canvases. The 1440p, 1800p and 2160p presets retain integer draw scaling from a lower base canvas. Original MSAA is read-only.
+Every preset uses a native game canvas of its own size: 1280×720, 1920×1080, 2560×1440 or 3840×2160, without draw scaling. 2160p has four times the pixels of 1080p and needs a powerful graphics card. Original MSAA is read-only.
 
-Gameplay advances at the selected 30 or 60 FPS cadence with phase-specific timing; intros retain their stock 30 FPS cadence. Crowd animation uses fractional advancement, and replays use elapsed time to preserve their slow-motion behavior.
+Gameplay advances at the selected 30 or 60 FPS cadence with phase-specific timing. If a computer cannot reach 60 FPS, fights keep their real speed; we measured this at about 42 images per second. Intros retain their stock 30 FPS cadence. Crowd animation uses fractional advancement, and replays use elapsed time to preserve their slow-motion behavior.
 
 A steady 60 FPS requires enough CPU/GPU headroom. Cached pipeline prewarming reduces repeat compilation work, but previously unseen content can still trigger compilation and frame-time spikes.
 
@@ -143,6 +152,7 @@ PRs and forks improving frame pacing, performance or correct higher frame rates 
 - [Controls and controller prompts](docs/beta/controls.md)
 - [Known issues](docs/beta/known-issues.md)
 - [Troubleshooting](docs/beta/troubleshooting.md)
+- [Version 1.0.10 release notes](docs/beta/release-notes-1.0.10.md)
 - [Version 1.0.9 release notes](docs/beta/release-notes-1.0.9.md)
 - [Version 1.0.7 release notes](docs/beta/release-notes-1.0.7.md)
 - [Version 1.0.6 release notes](docs/beta/release-notes-1.0.6.md)
@@ -156,7 +166,7 @@ PRs and forks improving frame pacing, performance or correct higher frame rates 
 
 ## AI Disclosure
 
-I use **OpenAI Codex** to assist with research, reverse-engineering analysis, code implementation, debugging, tests, builds, packaging, and documentation. I direct that work, contribute code reviews and ideas for implementation, evaluate the game's behavior through hands-on testing, and decide which changes and releases to accept. Validation claims remain limited to the recorded builds and scenarios.
+I use **AI coding assistants** to help with research, reverse-engineering analysis, code implementation, debugging, tests, builds, packaging, and documentation. I direct that work, contribute code reviews and ideas for implementation, evaluate the game's behavior through hands-on testing, and decide which changes and releases to accept. Validation claims remain limited to the recorded builds and scenarios.
 
 The original game and upstream tools remain the work of their respective creators. See [third-party notices](THIRD_PARTY_NOTICES.md).
 

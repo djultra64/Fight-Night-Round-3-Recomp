@@ -11,7 +11,7 @@ if(NOT EXISTS "${crypto}/sha256.cpp" OR NOT EXISTS "${json_headers}/nlohmann/jso
   message(FATAL_ERROR "Set REXSDK_DIR to the pinned SDK with its inja submodule")
 endif()
 
-add_library(fnr3_launch_common STATIC common.cpp platform.cpp "${crypto}/sha256.cpp")
+add_library(fnr3_launch_common STATIC common.cpp platform.cpp report.cpp "${crypto}/sha256.cpp")
 target_compile_features(fnr3_launch_common PUBLIC cxx_std_20)
 target_include_directories(fnr3_launch_common PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}" "${json_headers}" PRIVATE "${crypto}")
 if(WIN32)
@@ -38,6 +38,14 @@ if(FNR3_LAUNCHER_TESTS)
   foreach(test_target IN ITEMS setup-fixture child-fixture common-test)
     target_link_libraries(${test_target} PRIVATE fnr3_launch_common)
   endforeach()
+  add_executable(report-test "${tests}/native_launcher_report.cpp")
+  target_link_libraries(report-test PRIVATE fnr3_launch_common)
+  add_test(NAME report COMMAND report-test "${CMAKE_CURRENT_BINARY_DIR}/scratch")
+  # The same contract with the path rules of Windows, also when built on Linux.
+  add_executable(report-windows-test "${tests}/native_launcher_report.cpp" report.cpp)
+  target_compile_definitions(report-windows-test PRIVATE FNR3_TEST_WINDOWS_PATHS)
+  target_link_libraries(report-windows-test PRIVATE fnr3_launch_common)
+  add_test(NAME report-windows COMMAND report-windows-test "${CMAKE_CURRENT_BINARY_DIR}/scratch/windows")
   add_test(NAME common COMMAND common-test "${CMAKE_CURRENT_BINARY_DIR}/scratch")
   add_test(NAME native-launcher COMMAND "${CMAKE_COMMAND}" -E env
     "FNR3_LAUNCHER_TEST_BIN=$<TARGET_FILE_DIR:setup-fixture>"

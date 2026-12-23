@@ -4,6 +4,7 @@ Never launches the game or updates accepted baseline builds.
 """
 import argparse
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -16,7 +17,7 @@ import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PRODUCT = 'Fight Night Round 3 Recomp'
-VERSION = '1.0.9'
+VERSION = '1.0.10'
 EXTRACT_XISO_PIN = '3f5b62cfe68f000b0e3c8a30104973f3a297948e'
 PIN = 'f5337cdc947ff6d4c4196737e2c807a48f2a1fc2'
 PATCHES = (
@@ -64,6 +65,13 @@ PATCHES = (
     'rexglue-sdk-vulkan-fence-batches.patch',
     'rexglue-sdk-fnr3-presentation.patch',
     'rexglue-sdk-fnr3-fatal-log.patch',
+    'rexglue-sdk-fnr3-linux-vblank-hint.patch',
+    'rexglue-sdk-fnr3-vulkan-constant-write.patch',
+    'rexglue-sdk-fnr3-present-observer.patch',
+    'rexglue-sdk-fnr3-native-canvas.patch',
+    'rexglue-sdk-fnr3-linux-write-watch.patch',
+    'rexglue-sdk-fnr3-linux-fence-hint.patch',
+    'rexglue-sdk-fnr3-guest-queue.patch',
 )
 TARGETS = {'Linux': 'linux-amd64', 'Windows': 'win-amd64'}
 MSVC_REDISTRIBUTABLES = frozenset({
@@ -153,7 +161,8 @@ def prepare(target):
             'patch_application': 'explicit-directory-v1',
             'pipeline_cache_file': sha(ROOT / 'tools/xenos-optimized/pipeline_cache_file.h'),
             'readback_buffer_range': sha(ROOT / 'tools/xenos-optimized/readback_buffer_range.h'),
-            'fnr3_frame_cost': sha(ROOT / 'tools/profiling/fnr3_frame_cost.h')}
+            'fnr3_frame_cost': sha(ROOT / 'tools/profiling/fnr3_frame_cost.h'),
+            'native_canvas': sha(ROOT / 'src/port_native_canvas.h')}
     marker = home / 'sdk-prepared.json'
     if sdk.exists():
         if not marker.is_file() or json.loads(marker.read_text()) != seed:
@@ -205,6 +214,9 @@ def prepare(target):
                      temporary / 'include/rex/graphics/vulkan/fnr3_readback_buffer_range.h')
         shutil.copy2(ROOT / 'tools/profiling/fnr3_frame_cost.h',
                      temporary / 'include/rex/graphics/vulkan/fnr3_frame_cost.h')
+        # One band and plane policy for the game host and the GPU plugin.
+        shutil.copy2(ROOT / 'src/port_native_canvas.h',
+                     temporary / 'include/rex/graphics/fnr3_native_canvas.h')
         # Hash all source inputs before compilation (including submodules).
         write_json(home / 'sdk-inputs.json', {'submodules': submodules,
                    'files': files_manifest(temporary, source=True)})
@@ -248,6 +260,16 @@ def prepare(target):
         for name in ('codegen.build.stamp', 'codegen.d'):
             (project / 'generated/default' / name).unlink(missing_ok=True)
     return sdk, project, build
+
+
+def check_guest_functions(sdk, project):
+    """Refuse a build where an indirect call can reach a function that was not generated."""
+    spec = importlib.util.spec_from_file_location('guest_sweep', ROOT / 'tools/port-build/guest_sweep.py')
+    guest_sweep = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(guest_sweep)
+    # prepare() has already verified the executable against the input manifest.
+    if not guest_sweep.check(ROOT / 'assets/default.xex', sdk, project / 'generated/default'):
+        raise ValueError('Unregistered guest functions: review them and add them to fnr3_analysis.toml')
 
 
 def inspect_dependencies(stage, target):
@@ -326,6 +348,7 @@ def build_port(target, jobs, flatpak=False, sdk_only=False):
         return
     # The launcher is an offline helper. The game has no link-time dependency on it.
     run(['cmake', '--build', build, '--target', 'fnr3_stage_gpu', 'fnr3-launcher', '-j', jobs], flatpak)
+    check_guest_functions(sdk, project)
     home = sdk.parent
     if json.loads((home / 'sdk-prepared.json').read_text()) != sdk_recipe or sha(home / 'sdk-inputs.json') != sdk_inputs_digest:
         raise ValueError('SDK inputs changed during compilation; rebuild before recording artifacts')

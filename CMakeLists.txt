@@ -3,7 +3,7 @@
 # SDK boilerplate lives in generated/rexglue.cmake.
 
 cmake_minimum_required(VERSION 3.25)
-project(fnr3 VERSION 1.0.9 DESCRIPTION "Fight Night Round 3 Recomp" LANGUAGES CXX)
+project(fnr3 VERSION 1.0.10 DESCRIPTION "Fight Night Round 3 Recomp" LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -21,9 +21,13 @@ set(FNR3_SOURCES
     src/port_profile_save.cpp
     src/port_input.cpp
     src/port_frame_times.cpp
+    src/port_session.cpp
     src/port_timing.cpp
     src/port_appearance.cpp
 )
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    list(APPEND FNR3_SOURCES src/port_fence_wait.cpp)
+endif()
 # Transform only private generated copies; original codegen output is immutable.
 # On the first clean build, build fnr3_codegen then reconfigure (port_build.py
 # does this automatically). Unit names are discovered rather than hardcoded.
@@ -86,6 +90,8 @@ endif()
 rexglue_setup_target(fnr3 GPU_PLUGINS xenos)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_options(fnr3 PRIVATE "-Wl,--export-dynamic-symbol=Fnr3GetInputGlyphBridge"
+        "-Wl,--export-dynamic-symbol=Fnr3GetPlaneBridge"
+        "-Wl,--export-dynamic-symbol=Fnr3GetFenceHint"
         "-Wl,--export-dynamic-symbol=Fnr3ConsumeTextureBakeReadback")
 endif()
 

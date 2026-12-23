@@ -93,3 +93,75 @@ longjmp_address = 0x826FE5B0
 0x8234A438 = { size = 0x10 }
 0x8234A448 = { size = 0x10 }
 0x8234A458 = { size = 0x10 }
+
+# Functions found by tools/port-build/guest_sweep.py on 2026-12-22. The original
+# image stores each address in a pointer table, or builds it with immediates, and
+# no function was generated for it. Automatic discovery does not split a run of
+# code at bctr, nor at a branch to a function it does not know yet, so it hides
+# whatever follows. Each body starts right after an unconditional exit and ends
+# at its own. None of them has been observed failing at run time.
+# Object adjustment thunks: move r3 and tail-call the original method.
+0x82191EB0 = { size = 0x08 }
+0x82355450 = { size = 0x08 }
+0x82487600 = { size = 0x08 }
+0x8248ACA0 = { size = 0x08 }
+0x82497F30 = { size = 0x08 }
+0x824DA6F8 = { size = 0x08 }
+0x824DC9B8 = { size = 0x08 }
+0x824DC9C0 = { size = 0x08 }
+0x824DC9C8 = { size = 0x08 }
+0x824DC9D0 = { size = 0x08 }
+0x824DCA08 = { size = 0x08 }
+0x824DCA28 = { size = 0x08 }
+0x824DCA38 = { size = 0x08 }
+0x824DCA48 = { size = 0x08 }
+0x824DD858 = { size = 0x08 }
+0x824DD860 = { size = 0x08 }
+# The same through a displacement stored before the object (virtual bases).
+0x82477A88 = { size = 0x10 }
+0x82477A98 = { size = 0x10 }
+0x82478560 = { size = 0x10 }
+0x82478570 = { size = 0x10 }
+0x82485838 = { size = 0x10 }
+0x82485848 = { size = 0x10 }
+# Virtual dispatch: load a method from the object's table; bctr.
+0x8234C168 = { size = 0x10 }
+0x8234C178 = { size = 0x10 }
+0x82355C40 = { size = 0x18 }
+0x82355C58 = { size = 0x18 }
+0x825949E0 = { size = 0x10 }
+0x82594D68 = { size = 0x28 }
+0x82594D90 = { size = 0x28 }
+0x82594DB8 = { size = 0x28 }
+0x82594DE0 = { size = 0x28 }
+0x82595210 = { size = 0x20 }
+# Ten contiguous dispatch callbacks. Their addresses are built with immediates
+# (sub_8259E180 through sub_8259E7D0), so no pointer table contains them.
+0x82595230 = { size = 0x10 }
+0x82595240 = { size = 0x10 }
+0x82595250 = { size = 0x10 }
+0x82595260 = { size = 0x10 }
+0x82595270 = { size = 0x10 }
+0x82595280 = { size = 0x10 }
+0x82595290 = { size = 0x10 }
+0x825952A0 = { size = 0x10 }
+0x825952B0 = { size = 0x10 }
+0x825952C0 = { size = 0x10 }
+# Set r6 and tail-call.
+0x8256A388 = { size = 0x08 }
+0x8256AA38 = { size = 0x08 }
+# Constant and field getters; blr.
+0x8246E838 = { size = 0x0C }
+0x82485628 = { size = 0x08 }
+0x826B98A8 = { size = 0x14 }
+# Small methods with one or two exits.
+0x8219E038 = { size = 0x6C }
+0x821D5B68 = { size = 0x24 }
+0x823DE3E8 = { size = 0x70 }
+0x824F9438 = { size = 0x20 }
+0x824F94C0 = { size = 0x2C }
+0x8268A128 = { size = 0x50 }
+# These two leave through a conditional branch to the next function, which is
+# registered on its own (0x8268A190 and 0x8271EE40).
+0x8268A178 = { size = 0x18 }
+0x8271EE30 = { size = 0x10 }

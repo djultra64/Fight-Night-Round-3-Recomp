@@ -1,0 +1,171 @@
+diff --git b/include/rex/graphics/fnr3_fence_wait.h b/include/rex/graphics/fnr3_fence_wait.h
+new file mode 100644
+--- /dev/null
++++ b/include/rex/graphics/fnr3_fence_wait.h
+@@ -0,0 +1,112 @@
++// Lets guest threads sleep until the command processor reaches their fence.
++// Shared by the game host, which waits, and the GPU plugin, which wakes. Linux
++// only. Project work by djultra64.
++#pragma once
++
++#include <atomic>
++#include <bit>
++#include <cstdint>
++
++#include <linux/futex.h>
++#include <sys/syscall.h>
++#include <time.h>
++#include <unistd.h>
++
++namespace fnr3::fence_wait {
++
++// Only a hint: the title's own comparison is the one that ends a wait. A hint
++// that never comes costs at most the 1 ms limit of one sleep.
++//
++// There is no mutex because the runtime stops guest threads with a signal and
++// ends them with pthread_cancel, at any point. A thread stopped in here must
++// not leave the command processor waiting for it.
++class Hint final {
++ public:
++  static constexpr uint32_t kVersion = 1;
++  static constexpr uint32_t kSlots = 8;
++
++  // One sleeping guest thread.
++  struct alignas(64) Slot {
++    std::atomic<uint32_t> generation{0};
++    std::atomic<const uint32_t*> word{nullptr};  // Big-endian, in guest memory.
++    std::atomic<uint32_t> value{0};
++    // False: a fence, reached once the word is not older than value.
++    // True: whatever differs from value.
++    std::atomic<bool> any_change{false};
++  };
++
++  const uint32_t version = kVersion;
++
++  // Nobody may sleep before the command processor has found this object.
++  void Connect() { connected_.store(true, std::memory_order_release); }
++  bool Connected() const { return connected_.load(std::memory_order_acquire); }
++
++  // Waiting thread. Null if all slots are taken: keep spinning.
++  Slot* Claim() {
++    uint32_t claimed = claimed_.load(std::memory_order_relaxed);
++    while (claimed != (1u << kSlots) - 1) {
++      const uint32_t bit = ~claimed & (claimed + 1);
++      if (claimed_.compare_exchange_weak(claimed, claimed | bit, std::memory_order_acquire,
++                                         std::memory_order_relaxed)) {
++        return &slots_[std::countr_zero(bit)];
++      }
++    }
++    return nullptr;
++  }
++  void Release(Slot* slot) {
++    const uint32_t bit = 1u << (slot - slots_);
++    armed_.fetch_and(~bit, std::memory_order_relaxed);
++    claimed_.fetch_and(~bit, std::memory_order_release);
++  }
++
++  // Publishes the wait. The thread must compare its own condition once more
++  // between this and Sleep, which then cannot miss a write made in between.
++  uint32_t Arm(Slot* slot, const uint32_t* word, uint32_t value, bool any_change) {
++    slot->word.store(word, std::memory_order_relaxed);
++    slot->value.store(value, std::memory_order_relaxed);
++    slot->any_change.store(any_change, std::memory_order_relaxed);
++    armed_.fetch_or(1u << (slot - slots_), std::memory_order_release);
++    // Pairs with Written: either it sees this slot or this thread sees its word.
++    std::atomic_thread_fence(std::memory_order_seq_cst);
++    return slot->generation.load(std::memory_order_acquire);
++  }
++
++  // Returns true if a hint came after Arm returned this generation. Signals
++  // and stale wakeups also end it, always within 1 ms.
++  static bool Sleep(Slot* slot, uint32_t generation) {
++    constexpr timespec kLimit{0, 1000000};
++    syscall(SYS_futex, &slot->generation, FUTEX_WAIT_PRIVATE, generation, &kLimit, nullptr, 0);
++    return slot->generation.load(std::memory_order_acquire) != generation;
++  }
++
++  // Command processor, after each write that a guest thread may wait for. Does
++  // not wake anybody for the fences that come before the awaited one.
++  void Written() {
++    std::atomic_thread_fence(std::memory_order_seq_cst);
++    for (uint32_t armed = armed_.load(std::memory_order_acquire); armed; armed &= armed - 1) {
++      Slot& slot = slots_[std::countr_zero(armed)];
++      const uint32_t word = __builtin_bswap32(
++          __atomic_load_n(slot.word.load(std::memory_order_relaxed), __ATOMIC_RELAXED));
++      const uint32_t value = slot.value.load(std::memory_order_relaxed);
++      if (slot.any_change.load(std::memory_order_relaxed) ? word == value
++                                                          : int32_t(word - value) < 0) {
++        continue;
++      }
++      slot.generation.fetch_add(1, std::memory_order_release);
++      syscall(SYS_futex, &slot.generation, FUTEX_WAKE_PRIVATE, 1, nullptr, nullptr, 0);
++    }
++  }
++
++ private:
++  static_assert(sizeof(std::atomic<uint32_t>) == 4 && std::atomic<uint32_t>::is_always_lock_free);
++
++  Slot slots_[kSlots];
++  std::atomic<uint32_t> claimed_{0};
++  std::atomic<uint32_t> armed_{0};
++  std::atomic<bool> connected_{false};
++};
++
++}  // namespace fnr3::fence_wait
++
++// Exported by the game host. Null while its fnr3_fence_wait option is off.
++extern "C" __attribute__((visibility("default"))) fnr3::fence_wait::Hint* Fnr3GetFenceHint();
+diff --git a/src/graphics/command_processor.cpp b/src/graphics/command_processor.cpp
+--- a/src/graphics/command_processor.cpp
++++ b/src/graphics/command_processor.cpp
+@@ -38,6 +38,8 @@
+ #include <rex/system/user_module.h>
+ 
+ #if defined(__linux__)
++#include <dlfcn.h>
++#include <rex/graphics/fnr3_fence_wait.h>
+ #include "fnr3_linux_wait.h"
+ #endif
+ #if defined(_WIN32)
+@@ -230,6 +232,21 @@ void CommandProcessor::SetDesiredSwapPostEffect(SwapPostEffect swap_post_effect)
+   CallInThread([this, swap_post_effect]() { swap_post_effect_actual_ = swap_post_effect; });
+ }
+ 
++#if defined(__linux__)
++// Null unless the game host lets its guest threads sleep until a fence.
++static ::fnr3::fence_wait::Hint* FenceHint() {
++  static ::fnr3::fence_wait::Hint* const hint = []() -> ::fnr3::fence_wait::Hint* {
++    const auto getter =
++        reinterpret_cast<decltype(&Fnr3GetFenceHint)>(dlsym(RTLD_DEFAULT, "Fnr3GetFenceHint"));
++    auto* const result = getter ? getter() : nullptr;
++    if (!result || result->version != ::fnr3::fence_wait::Hint::kVersion) return nullptr;
++    result->Connect();
++    return result;
++  }();
++  return hint;
++}
++#endif
++
+ void CommandProcessor::WorkerThreadMain() {
+   if (!SetupContext()) {
+     rex::FatalError("Unable to setup command processor internal state");
+@@ -275,6 +292,9 @@ void CommandProcessor::WorkerThreadMain() {
+     if (read_ptr_writeback_ptr_) {
+       memory::store_and_swap<uint32_t>(memory_->TranslatePhysical(read_ptr_writeback_ptr_),
+                                        read_ptr_index_);
++#if defined(__linux__)
++      if (auto* const hint = FenceHint()) hint->Written();
++#endif
+     }
+ 
+     // FIXME: We're supposed to process the WAIT_UNTIL register at this point,
+@@ -1285,6 +1305,9 @@ bool CommandProcessor::ExecutePacketType3_EVENT_WRITE_SHD(memory::RingBuffer* re
+   address &= ~0x3;
+   data_value = GpuSwap(data_value, endianness);
+   memory::store(memory_->TranslatePhysical(address), data_value);
++#if defined(__linux__)
++  if (auto* const hint = FenceHint()) hint->Written();
++#endif
+   return true;
+ }
+ 

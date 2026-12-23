@@ -41,4 +41,5 @@ class EdramDump(unittest.TestCase):
     def test_partial_dump_failure_before_next_dump(self): self.contract('partial_abort')
     def test_normal_resolve_transition_keeps_existing_dependency(self): self.contract('normal')
     def test_empty_dump_adds_no_commands(self): self.contract('empty')
+    def test_offsets_of_original_and_native_canvas(self): self.contract('offsets')
     def test_fresh_dump_adds_no_unnecessary_write_commit(self): self.contract('fresh')

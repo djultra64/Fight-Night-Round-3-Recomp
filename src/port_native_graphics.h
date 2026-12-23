@@ -6,7 +6,7 @@ namespace fnr3::port {
 class NativeGraphicsSession {
  PortSettings pending_;
  bool active_=false;
- static constexpr std::array<const char*,6> resolutions_={"720p","900p","1080p","1440p","1800p","2160p"};
+ static constexpr std::array<const char*,4> resolutions_={"720p","1080p","1440p","2160p"};
  static constexpr std::array<const char*,3> effects_={"none","fxaa","fxaa_extreme"};
  static constexpr std::array<const char*,6> filters_={"original","1x","2x","4x","8x","16x"};
  static constexpr std::array<const char*,4> families_={"auto","xbox","playstation","switch"};
@@ -16,7 +16,7 @@ class NativeGraphicsSession {
  void RequireActive()const{if(!active_)throw std::logic_error("Native graphics page is inactive");}
 public:
  bool Active()const{return active_;}
- static int Count(int field){constexpr int counts[]={6,2,3,6,4,2};if(field<0||field>=6)throw std::invalid_argument("Invalid native graphics field");return counts[field];}
+ static int Count(int field){constexpr int counts[]={4,2,3,6,4,2};if(field<0||field>=6)throw std::invalid_argument("Invalid native graphics field");return counts[field];}
  void Begin(const PortSettings& initial){(void)SerializePortSettings(initial);pending_=initial;active_=true;}
  void Cancel(){active_=false;}
  int Get(int field)const{

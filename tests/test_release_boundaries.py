@@ -115,6 +115,35 @@ class ReleaseBoundaries(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, 'non-text source file'):
                         audit.audit(Path(folder))
 
+    def test_source_audit_finds_private_names_without_naming_them(self):
+        root = Path(__file__).resolve().parents[1]
+        spec = importlib.util.spec_from_file_location('release_audit', root / 'tools/release_audit.py')
+        audit = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(audit)
+        self.assertTrue(audit.PRIVATE_NAMES)
+        for size, digest in audit.PRIVATE_NAMES:
+            self.assertRegex(digest, r'^[0-9a-f]{64}$')
+            self.assertGreater(size, 8)
+        # Invented names; the real ones are only in the tool, as digests.
+        names = {(len(name), hashlib.sha256(name.encode()).hexdigest()) for name in ('zebulonquark', 'zebulonexquark')}
+        for text, private in (('by zebulonquark', True), ('ZebulonQuark@example.org', True), ('/u/zebulonquark42/', True),
+                              ('Zebulonex Quark', True), ('zebulonex\nquark', True), ('zebulonex_quark', True), ('Z\u00e9bulonex Quark', True),
+                              ('zebulonex', False), ('quark zebulonex', False), ('zebulonex and quark', False), ('djultra64', False), ('', False)):
+            with self.subTest(text=text):
+                self.assertEqual(audit.private_name(text, names), private)
+        with tempfile.TemporaryDirectory(dir=self.root) as directory:
+            (Path(directory) / 'notes.md').write_text('Thanks to Zebulonex Quark')
+            self.assertEqual(audit.audit(Path(directory)), 1)
+            audit.PRIVATE_NAMES = names
+            with self.assertRaisesRegex(ValueError, 'private identity') as caught:
+                audit.audit(Path(directory))
+            self.assertNotIn('Quark', str(caught.exception))
+        for path, text in (('home.txt', '/' + 'home/someone/file'), ('key.txt', '-----BEGIN ' + 'PRIVATE KEY-----'), ('token.txt', 'gh' + 'p_' + 'a' * 36)):
+            with self.subTest(path=path), tempfile.TemporaryDirectory(dir=self.root) as directory:
+                (Path(directory) / path).write_text(text)
+                with self.assertRaisesRegex(ValueError, 'credential pattern'):
+                    audit.audit(Path(directory))
+
     def test_source_audit_rejects_private_directories_and_shader_artifacts(self):
         spec = importlib.util.spec_from_file_location('release_audit', Path(__file__).resolve().parents[1] / 'tools/release_audit.py')
         audit = importlib.util.module_from_spec(spec)

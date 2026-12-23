@@ -30,4 +30,4 @@ body:
     id: evidence
     attributes:
       label: Logs or screenshots
-      description: Review logs for personal paths and identifiers before sharing.
+      description: Attach runtime.log and attempt.json from the logs folder of that launch. They include a performance summary. Review them for personal paths and identifiers before sharing.

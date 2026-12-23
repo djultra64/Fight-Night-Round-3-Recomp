@@ -15,7 +15,7 @@ The Linux runtime directly requires `libX11.so.6`, `libX11-xcb.so.1`, `libxcb.so
 
 Both downloads include a native launcher and a local ISO extraction helper. Setup and Play work without installing Python. The Windows ZIP also includes the required Microsoft release CRT libraries. Install the Vulkan graphics driver for your GPU.
 
-No universal minimum hardware specification has been established. Start at 720p and increase resolution after confirming normal gameplay speed.
+No universal minimum hardware specification has been established. Start at 720p and move up while fights stay at 60 FPS. 1440p has 1.8 times and 2160p four times the pixels of 1080p. An RTX 2060 held 60 FPS at 1080p in our tests and about 42 images per second at 2160p.
 
 ## Supported data
 
@@ -101,8 +101,10 @@ On Windows, the default extracted-data directory is `%LOCALAPPDATA%\fnr3\user\ga
 
 ## Standalone settings and updates
 
-Open **OPTIONS → GRAPHICS**. Choose resolution, fullscreen, FXAA, texture filtering, frame rate, controller family and action bindings. Select **FRAME RATE** to cap Vulkan output at 30 or 60 FPS. **SAVE** stores your choices. **SAVE AND RESTART** applies them through the launcher. The display can stay at its own refresh rate. Returning without saving discards pending edits. Use the native footer's return action; there is no separate Back row.
+Open **OPTIONS → GRAPHICS**. Choose resolution, fullscreen, FXAA, texture filtering, frame rate, controller family and action bindings. Select **FRAME RATE** to cap Vulkan output at 30 or 60 FPS. **SAVE** stores your choices. **SAVE AND RESTART** applies them through the launcher. The game limits its own output, so the display can run at a different refresh rate; 1.0.10 was tested at 120 Hz on Linux and 60 Hz on Windows. Returning without saving discards pending edits. Use the native footer's return action; there is no separate Back row.
 
 Linux user data defaults to `~/.local/share/fnr3` and cache to `~/.cache/fnr3`, honoring `XDG_DATA_HOME` and `XDG_CACHE_HOME`. Windows defaults to `%LOCALAPPDATA%\fnr3\user` and `%LOCALAPPDATA%\fnr3\cache`. `--user-data-root` and `--cache-root` allow custom locations. Saves and settings live outside the package; back them up before an update.
+
+Settings saved with the 900p or 1800p presets of earlier versions change to 1080p or 2160p at the first launch. A notice appears and the previous file stays beside it as `port-settings.before-native-canvas.toml`.
 
 Use a new directory for each package version, retain the same user-data paths, and launch through its supplied launcher. Do not copy old game-derived overrides into the release directory. See [troubleshooting](troubleshooting.md) and [known issues](known-issues.md) if loading, audio, text or controls misbehave.

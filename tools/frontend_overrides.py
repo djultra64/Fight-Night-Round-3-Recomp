@@ -381,7 +381,7 @@ def inspect_main_menu_patch(data: bytes) -> dict:
 GRAPHICS_CALLBACKS = ('PortGraphicsEvent', 'PortGetResolution', 'PortGetFullscreen',
                       'PortGetFxaa', 'PortGetFiltering', 'PortGetFamily', 'PortGetFrameRate', 'PortGetBinding', 'PortGetActiveFamily')
 GRAPHICS_CHOICES = (
-    ('RESOLUTION: ', ('1280 X 720', '1600 X 900', '1920 X 1080', '2560 X 1440', '3200 X 1800', '3840 X 2160'), 'PortGetResolution'),
+    ('RESOLUTION: ', ('1280 X 720', '1920 X 1080', '2560 X 1440', '3840 X 2160'), 'PortGetResolution'),
     ('FULLSCREEN: ', ('OFF', 'ON'), 'PortGetFullscreen'),
     ('FXAA: ', ('OFF', 'ON', 'EXTREME'), 'PortGetFxaa'),
     ('FILTERING: ', ('ORIGINAL', 'ANISOTROPIC 1X', 'ANISOTROPIC 2X', 'ANISOTROPIC 4X', 'ANISOTROPIC 8X', 'ANISOTROPIC 16X'), 'PortGetFiltering'),

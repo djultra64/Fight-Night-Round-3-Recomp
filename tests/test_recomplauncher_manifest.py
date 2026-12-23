@@ -52,6 +52,10 @@ class LauncherProfile(unittest.TestCase):
     def test_choices_round_trip_as_native_toml(self):
         declarations = '\n'.join((ROOT / 'src' / name).read_text(encoding='utf-8')
                                  for name in ('port_graphics.cpp', 'port_input.cpp'))
+        # Accepted from older settings files, only to be replaced.
+        header = (ROOT / 'src/port_graphics.h').read_text(encoding='utf-8')
+        retired = set(re.findall(r'\{"([^"]+)"', header.split('kRetiredResolutions{{')[1].split('}};')[0]))
+        self.assertEqual(retired, {'900p', '1800p'})
         options = self.profile['settings']
         seen = set()
         for setting in options:
@@ -66,6 +70,9 @@ class LauncherProfile(unittest.TestCase):
             self.assertEqual(literal, decl[2])
             expected = ({False, True} if decl[1] == 'BOOL' else
                         set(re.findall(r'"([^"]+)"', decl[3].split('.allowed(')[1])))
+            if key == 'fnr3_resolution':
+                self.assertLess(retired, expected)
+                expected -= retired
             values = []
             for choice in setting['choices']:
                 self.assertEqual(list(choice['set']), [key])

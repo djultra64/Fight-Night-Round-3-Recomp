@@ -55,6 +55,7 @@ uint8_t tzcnt(uint64_t n){uint8_t c=0;for(uint64_t b=1;b && !(n&b);b<<=1)++c;ret
 class SharedMemory {
  public:
  static constexpr uint32_t kBufferSize=uint32_t(1)<<29;
+ const uint32_t total_size_=kBufferSize;
  uint32_t page_size_log2_=12;
  std::array<uint64_t,2048> system_page_flags_valid_{};
  std::array<uint64_t,2048> system_page_flags_valid_and_gpu_written_{};

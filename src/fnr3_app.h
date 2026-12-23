@@ -6,12 +6,15 @@
 
 #include "port_crash_diagnostics.h"
 #include "port_graphics.h"
+#include "port_settings_notice.h"
 #include "port_frontend.h"
 #include "port_input.h"
 #include "port_menu.h"
 #include "port_frame_times.h"
 #include "port_frame_cost.h"
+#include "port_session.h"
 #include <rex/cvar.h>
+#include <rex/ui/presenter.h>
 #include <rex/ui/window.h>
 #include <rex/ui/window_listener.h>
 #include <rex/ui/imgui_dialog.h>
@@ -24,6 +27,10 @@
 #include <rex/rex_app.h>
 #include <rex/runtime.h>
 #include <rex/system/gpu_plugin.h>
+#include "port_timing.h"
+#if defined(__linux__)
+#include "port_fence_wait.h"
+#endif
 
 class Fnr3App : public rex::ReXApp {
 public:
@@ -37,12 +44,18 @@ public:
 
   static std::unique_ptr<rex::ui::WindowedApp>
   Create(rex::ui::WindowedAppContext &ctx) {
-    return std::unique_ptr<Fnr3App>(new Fnr3App(ctx, "Fight Night Round 3 Recomp v1.0.9", PPCImageConfig));
+    return std::unique_ptr<Fnr3App>(new Fnr3App(ctx, "Fight Night Round 3 Recomp v1.0.10", PPCImageConfig));
   }
 
   // Override virtual hooks for customization:
   void OnPostInitLogging() override {
-    REXLOG_INFO("FNR3: startup diagnostics; build 1.0.9, work djultra64");
+    fnr3::port::session::InitializeLog(settings_path_);
+    REXLOG_INFO("FNR3: startup diagnostics; build 1.0.10, work djultra64");
+    if(migration_)
+      REXLOG_WARN("FNR3: saved resolution {} replaced by the native {} preset; previous settings kept in {}",
+                  migration_->from,migration_->to,migration_->backup.filename().string());
+    if(!migration_error_.empty())
+      REXLOG_ERROR("FNR3: saved resolution could not be updated: {}",migration_error_);
 #if defined(_WIN32)
     // The launcher passes a distinct directory for every diagnostic attempt.
     if (const wchar_t* directory = _wgetenv(L"FNR3_DIAGNOSTICS_DIR")) {
@@ -100,9 +113,17 @@ public:
   void OnConfigurePaths(rex::PathConfig& paths) override {
     paths.config_path=paths.user_data_root / "port-settings.toml";
     settings_path_=paths.config_path;
+    // Before the SDK reads the file. Logging starts later. If it fails, the
+    // retired value is still replaced in memory by ApplyGraphicsSettings.
+    try {
+      migration_=fnr3::port::MigrateRetiredResolution(settings_path_);
+    } catch (const std::exception& e) {
+      migration_error_=e.what();
+    }
   }
   void OnPostSetup() override { fnr3::port::InitializeInputPrompts(); }
-  void OnCreateDialogs(rex::ui::ImGuiDrawer*) override {
+  void OnCreateDialogs(rex::ui::ImGuiDrawer* drawer) override {
+    if(migration_)new fnr3::port::ResolutionNotice(drawer,*migration_); // Deletes itself.
     window()->AddInputListener(&keyboard_, std::numeric_limits<size_t>::max());
     keyboard_registered_=true;
   }
@@ -126,13 +147,22 @@ public:
       trace.output=rex::cvar::GetFlagByName("fnr3_frame_trace");
       trace.cache_state=rex::cvar::GetFlagByName("fnr3_trace_cache");
       trace.scene=rex::cvar::GetFlagByName("fnr3_trace_scene");
+      trace.real_time_steps=rex::cvar::GetFlagByName("fnr3_real_time_steps")=="true"
+                            &&rex::cvar::GetFlagByName("fnr3_native60_beta")=="true";
       std::string error;
       if(!fnr3::port::InitializeFrameTimes(trace,&error))throw std::runtime_error(error);
+      if(!trace.output.empty())rex::ui::Presenter::SetPresentObserver(&fnr3::port::RecordFramePresent);
       fnr3::port::InitializeFrameCost();
     }catch(const std::exception& e){
       REXLOG_ERROR("FNR3: port preflight failed: {}",e.what());
       rex::ui::ImGuiDialog::ShowMessageBox(imgui_drawer(),"Port setup failed",e.what());
       return; // No guest launch after a failed preflight.
+    }
+    try {
+      fnr3::port::session::Begin(std::string(GetName()),[context=&app_context()](std::function<void()> fn){
+        context->CallInUIThreadDeferred(std::move(fn));});
+    }catch(const std::exception& e){
+      REXLOG_WARN("FNR3: session summary unavailable: {}",e.what());
     }
     rex::ReXApp::LaunchModule();
   }
@@ -143,6 +173,7 @@ public:
     ui_alive_->store(false);
     if(queue_)queue_->Shutdown();
     fnr3::port::ShutdownPortMenus();
+    fnr3::port::session::End();
     // Freeze optional plugin capture before terminating guest threads. Never
     // wait for Vulkan scopes; unfinished work is exported as incomplete.
     fnr3::port::FlushFrameCost();
@@ -163,6 +194,14 @@ public:
     fnr3::port::ShutdownInputPrompts();
     const auto stats=fnr3::port::GetNativeGlyphStats();
     REXLOG_INFO("FNR3: native glyph matches {}, control switches {}",stats.matches,stats.switches);
+    fnr3::port::timing::LogSteps();
+#if defined(__linux__)
+    if(runtime() && runtime()->memory()) {
+      const auto faults=runtime()->memory()->GetFaultCounts();
+      REXLOG_INFO("FNR3 page faults: {} resolved from the write watch, {} read the process maps",faults.watched,faults.queried);
+    }
+    fnr3::port::LogFenceWaits();
+#endif
     queue_.reset();
   }
 private:
@@ -175,6 +214,8 @@ private:
     return configured.empty()?game_data_root().parent_path()/"runtime"/folder:std::filesystem::path(configured);
   }
   std::filesystem::path settings_path_;
+  std::optional<fnr3::port::ResolutionMigration> migration_;
+  std::string migration_error_;
   std::shared_ptr<fnr3::port::MenuQueue> queue_;
   std::shared_ptr<std::atomic<bool>> ui_alive_=std::make_shared<std::atomic<bool>>(true);
   int exit_status_=0;

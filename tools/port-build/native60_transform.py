@@ -31,7 +31,25 @@ IO_WAIT_PROTOCOL = {
     '8238C2E0': '97cfee08ac58fdd4e49941b5963901fbaf59699ea5c2d3fcbda1ebcbc7fad5e5',
     '8238C190': '597451d51e553a2559db14a760322345a1d900a750d7d782660f8b8478a65be3',
 }
-TARGETS = (*IO_WAIT_PROTOCOL, *VOLUME_HOOKS, '821EFB18', '8226E838', '82265A20', '82223260', '821A3D78', '821A3E58', '822552E8',
+# The band layout, the EDRAM allocator, the surface base fields and the resolve
+# destination are one contract: a base above 12 bits must survive all of them.
+NATIVE_CANVAS = {
+    '822C21A8': '87f3a2ad6dc992582e700be80f6d464d0e7ca8ae48cb06936c606d871223113e',
+    '826DD288': '24696ace13288ffafd782edbfaf2f3cd43ac162290a69ddfa5f88839ca252254',
+    '8223F870': '2d744fe2059dfb4624512ffef2f118a3d5f674d24542edbd08386d292b47b52a',
+    '8223FB60': 'ae1aa40e51abe6a6da33d1b10f5cb4a2fb5f390596308abc7574c4ecb2a95bdd',
+    '8223FED8': '5f558d2c31c381b785b54bda7cb3d30e618c3593d953907060ab7cddbbad7ffc',
+    '8236FBF8': 'e25fbea564a4ab44892ebecb431c96c38a5accb470a1d005d2c54df3e4461553',
+    '8237C480': 'ee29bf4442f5b28835004f04a31805682135e1ded498f754a27d2634b0e5b241',
+}
+# The gameplay pass: its start, the end of its world update and the round
+# countdown. The two step pass depends on the order inside each function.
+GAMEPLAY_PASS = {
+    '8226F878': '1be634f9360b3a9c1ea4ec8c6570bcf2c11a45084e677d247a05a6b1ad1f48d8',
+    '82203AD0': 'b4273e81578e42efde46fdc4fed03efbfd354c8e36ffa689ffed8b5fc34c6888',
+    '820F61F8': 'e27f02e403ab79255b1f683e61c25baf7d43b95aebc5cd211d74fbd01a4dd45a',
+}
+TARGETS = (*GAMEPLAY_PASS, *IO_WAIT_PROTOCOL, *VOLUME_HOOKS, *NATIVE_CANVAS, '821EFB18', '8226E838', '82265A20', '82223260', '821A3D78', '821A3E58', '822552E8',
            '82315B70', '823042B0', '8240A628', '82248450', '82236220', '82224770')
 FUNCTION = re.compile(r'^DEFINE_REX_FUNC\(sub_([0-9A-F]{8})\) \{', re.MULTILINE)
 
@@ -116,12 +134,77 @@ def patch_io_wait(body):
 """ + load)
 
 
+def patch_native_canvas(address, body):
+    """Single EDRAM band and GPU-only planes; every helper returns the original
+    value while the native canvas is disabled."""
+    if address in ('822C21A8', '826DD288'):
+        compare = 'ctx.cr6.compare<uint32_t>(ctx.{}.u32, 2048, ctx.xer);'
+        first = compare.format('r11')
+        loop = compare.format('r11' if address == '822C21A8' else 'r6')
+        limit = 'Fnr3LayoutTileLimit()'
+        if first == loop:
+            body = replace_exact(body, first, first.replace('2048', limit), 2)
+        else:
+            body = replace_exact(body, first, first.replace('2048', limit))
+            body = replace_exact(body, loop, loop.replace('2048', limit))
+        # The branch taken when the whole canvas fits. The original leaves no
+        # band there, a path the console never used with this canvas.
+        zero, width = ('ctx.r22', 'ctx.r28') if address == '822C21A8' else ('ctx.r25', 'ctx.r27')
+        store = ('\tctx.r11.u64 = ' + zero + '.u64;\n\t// stw r11,128(r31)\n'
+                 '\tREX_STORE_U32(ctx.r31.u32 + 128, ctx.r11.u32);\n')
+        return replace_exact(body, store, store +
+                             f'\tctx.r30.u64 = Fnr3NativeBand(base, ctx.r31.u32, {width}.u32, ctx.r30.u32);\n')
+    if address == '8223F870':
+        compare = 'ctx.cr6.compare<uint32_t>(ctx.r9.u32, 2048, ctx.xer);'
+        return replace_exact(body, compare, compare.replace('2048', 'Fnr3SurfaceTileLimit()'))
+    if address == '8223FB60':
+        load = '\tctx.r4.u64 = REX_LOAD_U32(ctx.r1.u32 + 96);\n'
+        return replace_exact(body, load, load + '\tctx.r4.u64 = Fnr3PlaneAllocation(ctx.r4.u32);\n')
+    if address == '8223FED8':
+        load = '\tctx.r11.u64 = REX_LOAD_U32(ctx.r30.u32 + 52);\n\t// clrlwi r11,r11,20\n'
+        mask = '\tctx.r11.u64 = ctx.r11.u32 & 0xFFF;'
+        return replace_exact(body, load + mask, load + mask.replace('0xFFF', 'Fnr3EdramBaseMask()'))
+    if address == '8236FBF8':
+        for register in ('r10', 'r11'):
+            mask = f'ctx.{register}.u64 = ctx.r22.u32 & 0xFFF;'
+            body = replace_exact(body, mask, mask.replace('0xFFF', 'Fnr3EdramBaseMask()'))
+        return body
+    if address == '8237C480':
+        total = '\tctx.r14.u64 = ctx.r11.u64 + ctx.r9.u64;\n'
+        return replace_exact(body, total, total +
+                             '\tctx.r14.u64 = Fnr3ResolveDestination(base, ctx.r17.u32, ctx.r14.u32);\n')
+    raise ValueError('Unknown native canvas function: ' + address)
+
+
+def patch_gameplay_pass(address, body):
+    if address == '8226F878':
+        # Phase A only, before its input hand-off. Phase B has no such store.
+        marker = '\t// stw r11,2100(r3)\n'
+        return replace_exact(body, marker, '\tFnr3PassBegin();\n' + marker)
+    if address == '82203AD0':
+        # Every path to the draw, after the last reader of the rate.
+        marker = 'loc_82203DA8:\n'
+        return replace_exact(body, marker, marker + '\tFnr3PassPresent(base);\n')
+    if address == '820F61F8':
+        # The store of the countdown, after every pause and inhibition test.
+        marker = ('\tREX_STORE_U32(ctx.r11.u32 + 12, temp.u32);\n'
+                  '\t// fcmpu cr6,f0,f31\n')
+        return replace_exact(body, marker, marker + '\tFnr3RoundTick(temp.u32);\n')
+    raise ValueError('Unknown gameplay pass function: ' + address)
+
+
 def patch_function(address, body):
     if 'Fnr3' in body or 'fnr3_' in body:
         raise ValueError(f'{address}: input already patched or instrumented; regenerate original code')
+    if address in GAMEPLAY_PASS:
+        verify_original(address, body, GAMEPLAY_PASS[address])
+        return patch_gameplay_pass(address, body)
     if address in IO_WAIT_PROTOCOL:
         verify_original(address, body, IO_WAIT_PROTOCOL[address])
         return patch_io_wait(body) if address == '8238C190' else body
+    if address in NATIVE_CANVAS:
+        verify_original(address, body, NATIVE_CANVAS[address])
+        return patch_native_canvas(address, body)
     if address in VOLUME_HOOKS:
         digest, label, function = VOLUME_HOOKS[address]
         verify_original(address, body, digest)

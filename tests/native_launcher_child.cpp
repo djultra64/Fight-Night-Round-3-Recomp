@@ -1,6 +1,7 @@
 // Synthetic extractor / game process for launch and restart tests. Work by djultra64.
 #include "common.h"
 #include "platform.h"
+#include <fstream>
 
 static int fixture(const std::vector<std::string>& args) {
   using namespace fnr3::launcher;
@@ -15,6 +16,10 @@ static int fixture(const std::vector<std::string>& args) {
   auto rows = fs::exists(out) ? read_json(out) : Json::array();
   rows.push_back({{"args", args}, {"diagnostics", getenv_utf8("FNR3_DIAGNOSTICS_DIR")}});
   write_json(out, rows);
+  // Append like the game's log does, after whatever the launcher wrote.
+  if (const auto text = getenv_utf8("FNR3_TEST_LOG"); !text.empty())
+    for (const auto& arg : args)
+      if (arg.starts_with("--log_file=")) std::ofstream(path_from_utf8(arg.substr(11)), std::ios::app) << text;
   if (getenv_utf8("FNR3_TEST_RESTART") == "1" && rows.size() == 1) return 42;
   auto value = getenv_utf8("FNR3_TEST_EXIT");
   return value.empty() ? 0 : std::stoi(value);

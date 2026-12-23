@@ -35,7 +35,7 @@ class NativeVM:
     def __init__(self, data, constants):
         self.data, self.constants = data, constants
         self.stack, self.calls, self.rows = [], [], []
-        self.selected, self.values, self.status = 0, [2, 1, 0, 3, 0, 1], 1
+        self.selected, self.values, self.status = 0, [1, 1, 0, 3, 0, 1], 1
         self.family,self.bindings=1,list(range(14))
         self.globals = {'AptTaskMessages': 'host', 'options': {'m_screen': {
             'm_title': 'title', 'mainControl': {'mainMenu': 'menu'}}, 'm_class': 'class'},

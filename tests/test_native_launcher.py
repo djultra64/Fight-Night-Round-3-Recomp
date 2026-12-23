@@ -80,6 +80,39 @@ class NativeLauncher(unittest.TestCase):
         self.assertEqual([r['status'] for r in receipts], ['restart_requested', 'finished'])
         self.assertNotEqual(receipts[0]['runtime_log'], receipts[1]['runtime_log'])
 
+    def test_failed_session_leaves_evidence_without_personal_paths(self):
+        (self.package / 'package-manifest.json').write_text(json.dumps({'version': '9.8.7'}))
+        digest = hashlib.sha256((self.package / 'package-manifest.json').read_bytes()).hexdigest()[:12]
+        self.user = self.root / 'home/player one/data'
+        self.paths = ['--user-data-root', self.user, '--cache-root', self.cache]
+        first = '[2026-12-22 10:00:01.000] [error] [core] [t1] Cannot open ' + str(self.root / 'home/player one/x')
+        text = ('[2026-12-22 10:00:00.000] [info] [session] [t1] Game\n' + first + '\n'
+                '[2026-12-22 10:00:02.000] [critical] [core] [t1] [FATAL] Call to invalid or unregistered '
+                'function at guest address 0x8268A178\n')
+        self.launch(*self.paths, '--game-data-root', self.game, status=134, extra={'FNR3_TEST_LOG': text, 'FNR3_TEST_EXIT': '134'})
+        (attempt,) = (self.user / 'logs').glob('*/attempt-01')
+        self.assertEqual(sorted(p.name for p in attempt.iterdir()), ['attempt.json', 'runtime.log'])
+        lines = (attempt / 'runtime.log').read_text(encoding='utf-8').splitlines()
+        self.assertIn('[info] [launcher] Fight Night Round 3 Recomp 9.8.7, package ' + digest, lines[0])
+        self.assertTrue(lines[0].endswith(', attempt 1'))
+        clean = first.replace(str(self.root / 'home'), '~')
+        self.assertEqual(lines[2], clean)
+        self.assertIn('0x8268A178', lines[3])
+        self.assertIn(' Game ended with ' + ('code' if os.name == 'nt' else 'signal 6 (abort)'), lines[4])
+        self.assertTrue(lines[4].endswith('First error: ' + clean))
+        record = json.loads((attempt / 'attempt.json').read_bytes())
+        self.assertEqual((record['returncode'], record['first_error']), (134, clean))
+        self.assertTrue(record['runtime_log'].startswith('~'))
+        for file in attempt.iterdir():
+            self.assertNotIn(str(self.root / 'home'), file.read_text(encoding='utf-8'))
+
+    def test_clean_session_reports_no_error(self):
+        self.launch(*self.paths, '--game-data-root', self.game)
+        (log,) = (self.user / 'logs').rglob('runtime.log')
+        first, last = log.read_text(encoding='utf-8').splitlines()
+        self.assertIn('unknown package', first)
+        self.assertRegex(last, r'Game ended with code 0 after \d+\.\d s\. First error: none$')
+
     def test_managed_reuse_after_source_removed_and_migration(self):
         (self.game / 'unrelated.txt').write_text('personal')
         self.assertIn('progress 1 Ready', self.setup_game(self.game))

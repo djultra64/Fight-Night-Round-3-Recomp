@@ -1,0 +1,171 @@
+diff --git a/include/rex/system/mmio_handler.h b/include/rex/system/mmio_handler.h
+--- a/include/rex/system/mmio_handler.h
++++ b/include/rex/system/mmio_handler.h
+@@ -63,6 +63,21 @@ class MMIOHandler {
+                      MMIOReadCallback read_callback, MMIOWriteCallback write_callback);
+   MMIORange* LookupRange(uint32_t virtual_address);
+ 
++#if REX_PLATFORM_LINUX
++  // Tells whether writes to the page of this host address are watched, so that
++  // the usual fault does not have to ask the system for the protection of the
++  // page, which here means parsing /proc/self/maps. Called with
++  // global_critical_region locked, which also guards the watches.
++  typedef bool (*WriteWatchQuery)(const void* context, const void* host_address);
++  void SetWriteWatchQuery(WriteWatchQuery query, const void* context);
++
++  struct FaultCounts {
++    uint64_t watched = 0;  // Resolved from the watch alone.
++    uint64_t queried = 0;  // Needed the protection query.
++  };
++  FaultCounts GetFaultCounts();
++#endif
++
+   bool CheckLoad(uint32_t virtual_address, uint32_t* out_value);
+   bool CheckStore(uint32_t virtual_address, uint32_t value);
+ 
+@@ -87,6 +102,13 @@ class MMIOHandler {
+   AccessViolationCallback access_violation_callback_;
+   void* access_violation_callback_context_;
+ 
++#if REX_PLATFORM_LINUX
++  // Protected by global_critical_region.
++  WriteWatchQuery write_watch_query_ = nullptr;
++  const void* write_watch_query_context_ = nullptr;
++  FaultCounts fault_counts_;
++#endif
++
+   static MMIOHandler* global_handler_;
+ 
+   rex::thread::global_critical_region global_critical_region_;
+diff --git a/include/rex/system/xmemory.h b/include/rex/system/xmemory.h
+--- a/include/rex/system/xmemory.h
++++ b/include/rex/system/xmemory.h
+@@ -322,6 +322,12 @@ class PhysicalHeap : public BaseHeap {
+ 
+   uint32_t GetPhysicalAddress(uint32_t address) const;
+ 
++#if REX_PLATFORM_LINUX
++  // Whether TriggerCallbacks would find the page of this address watched. Must
++  // be called with the global critical region locked.
++  bool IsWriteWatched(uint32_t virtual_address) const;
++#endif
++
+  protected:
+   bool IsHostPageWriteWatched(uint32_t host_page_number) const override;
+ 
+@@ -501,6 +507,16 @@ class Memory {
+                                            bool enable_invalidation_notifications,
+                                            bool enable_data_providers);
+ 
++#if REX_PLATFORM_LINUX
++  // Whether writing through this host address triggers invalidation callbacks.
++  // False outside the guest virtual memory views of physical memory. Must be
++  // called with the global critical region locked.
++  bool IsWriteWatched(const void* host_address) const;
++
++  // Guest access violations resolved since startup.
++  runtime::MMIOHandler::FaultCounts GetFaultCounts() const;
++#endif
++
+   // Forces triggering of watch callbacks for a virtual address range if pages
+   // are watched there and unwatching them. Returns whether any page was
+   // watched. Must be called with global critical region locking depth of 1.
+diff --git a/src/system/mmio_handler.cpp b/src/system/mmio_handler.cpp
+--- a/src/system/mmio_handler.cpp
++++ b/src/system/mmio_handler.cpp
+@@ -93,6 +93,19 @@ bool MMIOHandler::RegisterRange(uint32_t virtual_address, uint32_t mask, uint32_
+   return true;
+ }
+ 
++#if REX_PLATFORM_LINUX
++void MMIOHandler::SetWriteWatchQuery(WriteWatchQuery query, const void* context) {
++  auto lock = global_critical_region_.Acquire();
++  write_watch_query_ = query;
++  write_watch_query_context_ = context;
++}
++
++MMIOHandler::FaultCounts MMIOHandler::GetFaultCounts() {
++  auto lock = global_critical_region_.Acquire();
++  return fault_counts_;
++}
++#endif
++
+ MMIORange* MMIOHandler::LookupRange(uint32_t virtual_address) {
+   for (auto& range : mapped_ranges_) {
+     if ((virtual_address & range.mask) == range.address) {
+@@ -406,6 +419,18 @@ bool MMIOHandler::ExceptionCallback(arch::Exception* ex) {
+     // clears the watch we just hit).
+     // Do this under the lock so we don't introduce another race condition.
+     auto lock = global_critical_region_.Acquire();
++#if REX_PLATFORM_LINUX
++    // A watched page needs its callbacks whatever its host protection is now,
++    // and they also make it writable, so the query below has nothing to add.
++    // A page that lost its watch, also to another thread, still goes through it.
++    if (is_write && write_watch_query_ && access_violation_callback_ &&
++        write_watch_query_(write_watch_query_context_, fault_host_address)) {
++      ++fault_counts_.watched;
++      return access_violation_callback_(std::move(lock), access_violation_callback_context_,
++                                        fault_host_address, is_write);
++    }
++    ++fault_counts_.queried;
++#endif
+     memory::PageAccess cur_access;
+     size_t page_length = memory::page_size();
+     memory::QueryProtect(fault_host_address, page_length, cur_access);
+diff --git a/src/system/xmemory.cpp b/src/system/xmemory.cpp
+--- a/src/system/xmemory.cpp
++++ b/src/system/xmemory.cpp
+@@ -231,6 +231,13 @@ bool Memory::Initialize() {
+     assert_always();
+     return false;
+   }
++#if REX_PLATFORM_LINUX
++  mmio_handler_->SetWriteWatchQuery(
++      [](const void* context, const void* host_address) {
++        return static_cast<const Memory*>(context)->IsWriteWatched(host_address);
++      },
++      this);
++#endif
+   REXSYS_DEBUG("Installed MMIO handler for physical address translation");
+ 
+   // ?
+@@ -634,6 +641,24 @@ bool Memory::AccessViolationCallback(std::unique_lock<std::recursive_mutex> glob
+   return false;
+ }
+ 
++#if REX_PLATFORM_LINUX
++bool Memory::IsWriteWatched(const void* host_address) const {
++  // The same limits as AccessViolationCallback.
++  if (reinterpret_cast<size_t>(host_address) < reinterpret_cast<size_t>(virtual_membase_) ||
++      reinterpret_cast<size_t>(host_address) >= reinterpret_cast<size_t>(physical_membase_)) {
++    return false;
++  }
++  const uint32_t virtual_address = HostToGuestVirtual(host_address);
++  const BaseHeap* heap = LookupHeap(virtual_address);
++  return heap && heap->heap_type() == memory::HeapType::kGuestPhysical &&
++         static_cast<const PhysicalHeap*>(heap)->IsWriteWatched(virtual_address);
++}
++
++runtime::MMIOHandler::FaultCounts Memory::GetFaultCounts() const {
++  return mmio_handler_ ? mmio_handler_->GetFaultCounts() : runtime::MMIOHandler::FaultCounts{};
++}
++#endif
++
+ bool Memory::AccessViolationCallbackThunk(
+     std::unique_lock<std::recursive_mutex> global_lock_locked_once, void* context,
+     void* host_address, bool is_write) {
+@@ -2347,6 +2372,14 @@ bool PhysicalHeap::IsHostPageWriteWatched(uint32_t host_page_number) const {
+           (uint64_t(1) << (host_page_number & 63))) != 0;
+ }
+ 
++#if REX_PLATFORM_LINUX
++bool PhysicalHeap::IsWriteWatched(uint32_t virtual_address) const {
++  // The same page as TriggerCallbacks.
++  return IsHostPageWriteWatched((virtual_address - heap_base_ + host_address_offset()) /
++                                system_page_size_);
++}
++#endif
++
+ uint32_t PhysicalHeap::GetPhysicalAddress(uint32_t address) const {
+   assert_true(address >= heap_base_);
+   address -= heap_base_;

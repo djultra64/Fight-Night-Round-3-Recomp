@@ -50,6 +50,61 @@ class TransformTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'already patched'):
             native60.patch_function('821EFB18', 'fnr3_vertices')
 
+    def test_native_canvas_pins_every_function(self):
+        self.assertEqual(sorted(native60.NATIVE_CANVAS), ['8223F870', '8223FB60', '8223FED8', '822C21A8',
+                                                          '8236FBF8', '8237C480', '826DD288'])
+        for address in native60.NATIVE_CANVAS:
+            self.assertIn(address, native60.TARGETS)
+            with self.assertRaisesRegex(ValueError, 'unexpected original'):
+                native60.patch_function(address, f'DEFINE_REX_FUNC(sub_{address}) {{\n}}')
+
+    def test_native_canvas_layout_replaces_both_limits_and_the_unbanded_branch(self):
+        compare = '\tctx.cr6.compare<uint32_t>(ctx.{}.u32, 2048, ctx.xer);\n'
+        for address, loop, zero, width in (('822C21A8', 'r11', 'r22', 'r28'), ('826DD288', 'r6', 'r25', 'r27')):
+            branch = (f'\tctx.r11.u64 = ctx.{zero}.u64;\n\t// stw r11,128(r31)\n'
+                      '\tREX_STORE_U32(ctx.r31.u32 + 128, ctx.r11.u32);\n')
+            source = compare.format('r11') + compare.format(loop) + branch
+            patched = native60.patch_native_canvas(address, source)
+            self.assertNotIn('2048', patched)
+            self.assertEqual(patched.count('Fnr3LayoutTileLimit()'), 2)
+            self.assertTrue(patched.endswith(branch + '\tctx.r30.u64 = Fnr3NativeBand(base, ctx.r31.u32, '
+                                             f'ctx.{width}.u32, ctx.r30.u32);\n'))
+            for drift in (source + branch, source.replace(branch, ''), source + compare.format('r11'),
+                          compare.format('r11') + branch):
+                with self.assertRaises(ValueError):
+                    native60.patch_native_canvas(address, drift)
+
+    def test_native_canvas_keeps_the_original_statement_before_each_helper(self):
+        for address, source, helper in (
+                ('8223FB60', '\tctx.r4.u64 = REX_LOAD_U32(ctx.r1.u32 + 96);\n',
+                 '\tctx.r4.u64 = Fnr3PlaneAllocation(ctx.r4.u32);\n'),
+                ('8237C480', '\tctx.r14.u64 = ctx.r11.u64 + ctx.r9.u64;\n',
+                 '\tctx.r14.u64 = Fnr3ResolveDestination(base, ctx.r17.u32, ctx.r14.u32);\n')):
+            self.assertEqual(native60.patch_native_canvas(address, source), source + helper)
+            for drift in ('', source * 2):
+                with self.assertRaises(ValueError):
+                    native60.patch_native_canvas(address, drift)
+        with self.assertRaises(ValueError):
+            native60.patch_native_canvas('82000000', '')
+
+    def test_gameplay_pass_pins_every_function_and_its_order(self):
+        self.assertEqual(sorted(native60.GAMEPLAY_PASS), ['820F61F8', '82203AD0', '8226F878'])
+        for address in native60.GAMEPLAY_PASS:
+            self.assertIn(address, native60.TARGETS)
+            with self.assertRaisesRegex(ValueError, 'unexpected original'):
+                native60.patch_function(address, f'DEFINE_REX_FUNC(sub_{address}) {{\n}}')
+        store = '\tREX_STORE_U32(ctx.r11.u32 + 12, temp.u32);\n'
+        for address, source, hook, before in (
+                ('8226F878', '\t// stw r11,2100(r3)\n', 'Fnr3PassBegin();', True),
+                ('82203AD0', 'loc_82203DA8:\n', 'Fnr3PassPresent(base);', False),
+                ('820F61F8', store + '\t// fcmpu cr6,f0,f31\n', 'Fnr3RoundTick(temp.u32);', False)):
+            patched = native60.patch_gameplay_pass(address, source)
+            self.assertEqual(patched.replace('\t' + hook + '\n', ''), source)
+            self.assertEqual(patched.index(hook) < patched.index(source.split('\n')[0]), before)
+            for drift in ('', source * 2):
+                with self.assertRaises(ValueError):
+                    native60.patch_gameplay_pass(address, drift)
+
     def test_volume_requires_exact_loop_and_callback(self):
         for address in ('822499A0', '82522AB8', '8252DD70', '8252F0D8'):
             self.assertIn(address, native60.TARGETS)

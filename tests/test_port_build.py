@@ -143,9 +143,9 @@ class PackageTests(unittest.TestCase):
                 output.mkdir(parents=True)
                 for name in ('librexruntime.so', 'librexgpu-xenos.so'):
                     (output / name).write_bytes(b'compiled SDK fixture')
-        with patch.object(pb, 'prepare', return_value=(sdk, project, build)), patch.object(pb, 'run', side_effect=fake_run), patch.object(pb, 'inspect_dependencies', return_value={}), contextlib.redirect_stdout(io.StringIO()):
+        with patch.object(pb, 'prepare', return_value=(sdk, project, build)), patch.object(pb, 'run', side_effect=fake_run), patch.object(pb, 'check_guest_functions', side_effect=lambda *_: phases.append('sweep')), patch.object(pb, 'inspect_dependencies', return_value={}), contextlib.redirect_stdout(io.StringIO()):
             pb.build_port('linux-amd64', 2)
-        self.assertEqual(phases, ['configure', 'codegen', 'configure', 'host'])
+        self.assertEqual(phases, ['configure', 'codegen', 'configure', 'host', 'sweep'])
         self.assertTrue((build / 'build-record.json').is_file())
 
     def test_launcher_prepares_only_from_verified_original_and_explicit_paths(self):

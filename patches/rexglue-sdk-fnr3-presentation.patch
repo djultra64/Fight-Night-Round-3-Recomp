@@ -2,7 +2,7 @@ diff --git a/include/rex/ui/fnr3_present_policy.h b/include/rex/ui/fnr3_present_
 new file mode 100644
 --- /dev/null
 +++ b/include/rex/ui/fnr3_present_policy.h
-@@ -0,0 +1,33 @@
+@@ -0,0 +1,38 @@
 +// FNR3 host paint deadlines. Work by djultra64.
 +#pragma once
 +#include <cstdint>
@@ -18,9 +18,14 @@ new file mode 100644
 +      return now;
 +    }
 +    const uint64_t period = 1'000'000'000ull / hz;
-+    if (!next_ || hz != hz_ || (now > next_ && now - next_ >= period)) {
++    if (!next_ || hz != hz_) {
 +      hz_ = hz;
 +      next_ = now;
++    } else if (now > next_ + period) {
++      // Keep one period of credit, never more. Restarting from a late frame
++      // would hold back every following frame that is on time: the guest grid
++      // gains only microseconds per frame on these deadlines.
++      next_ = now - period;
 +    }
 +    const uint64_t due = next_;
 +    next_ += period;

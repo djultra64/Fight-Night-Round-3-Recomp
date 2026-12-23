@@ -1,0 +1,1130 @@
+--- a/include/rex/graphics/pipeline/render_target/cache.h
++++ b/include/rex/graphics/pipeline/render_target/cache.h
+@@ -21,6 +21,7 @@
+ #include <fmt/format.h>
+ 
+ #include <rex/assert.h>
++#include <rex/graphics/fnr3_native_canvas.h>
+ #include <rex/graphics/pipeline/shader/shader.h>
+ #include <rex/graphics/register_file.h>
+ #include <rex/graphics/registers.h>
+@@ -186,12 +187,14 @@
+       : register_file_(register_file),
+         draw_extent_estimator_(register_file, memory),
+         draw_resolution_scale_x_(draw_resolution_scale_x),
+-        draw_resolution_scale_y_(draw_resolution_scale_y) {
++        draw_resolution_scale_y_(draw_resolution_scale_y),
++        edram_tile_count_(FNR3NativeCanvas().EdramTiles()) {
+     assert_not_zero(draw_resolution_scale_x);
+     assert_not_zero(draw_resolution_scale_y);
+   }
+ 
+   const RegisterFile& register_file() const { return register_file_; }
++  uint32_t edram_tile_count() const { return edram_tile_count_; }
+ 
+   virtual bool IsGammaFormatHostStorageSeparate() const = 0;
+ 
+@@ -225,14 +228,15 @@
+   union RenderTargetKey {
+     uint32_t key;
+     struct {
+-      uint32_t base_tiles : xenos::kEdramBaseTilesBits;  // 11
++      // The console only has 11 bits; wide enough for native guest canvases.
++      uint32_t base_tiles : 16;  // 16
+       // At 4x MSAA (2 horizontal samples), max. align(8192 * 2, 80) / 80 = 205.
+       // For pitch at 64bpp, multiply by 2 (or use GetPitchTiles).
+-      uint32_t pitch_tiles_at_32bpp : 8;                          // 19
+-      xenos::MsaaSamples msaa_samples : xenos::kMsaaSamplesBits;  // 21
+-      uint32_t is_depth : 1;                                      // 22
++      uint32_t pitch_tiles_at_32bpp : 8;                          // 24
++      xenos::MsaaSamples msaa_samples : xenos::kMsaaSamplesBits;  // 26
++      uint32_t is_depth : 1;                                      // 27
+       // Ignoring the blending precision and sRGB.
+-      uint32_t resource_format : xenos::kRenderTargetFormatBits;  // 26
++      uint32_t resource_format : xenos::kRenderTargetFormatBits;  // 31
+     };
+ 
+     RenderTargetKey() : key(0) { static_assert_size(*this, sizeof(key)); }
+@@ -552,6 +556,8 @@
+   const RegisterFile& register_file_;
+   uint32_t draw_resolution_scale_x_;
+   uint32_t draw_resolution_scale_y_;
++  // Addressing period of the ownership map, a power of two.
++  const uint32_t edram_tile_count_;
+ 
+   DrawExtentEstimator draw_extent_estimator_;
+ 
+--- a/include/rex/graphics/pipeline/texture/cache.h
++++ b/include/rex/graphics/pipeline/texture/cache.h
+@@ -137,14 +137,13 @@
+     // can still be encoded (a 8192x sky texture is used in 4D530910).
+ 
+     // Physical 4 KB page with the base mip level, disregarding A/C/E address
+-    // range prefix.
+-    uint32_t base_page : 17;             // 17 total
+-    xenos::DataDimension dimension : 2;  // 19
+-    uint32_t width_minus_1 : 13;         // 32
++    // range prefix. One more bit than guest RAM, for the plane window.
++    uint32_t base_page : 18;      // 18 total
++    uint32_t width_minus_1 : 13;  // 31
++    uint32_t tiled : 1;           // 32
+ 
+-    uint32_t height_minus_1 : 13;  // 45
+-    uint32_t tiled : 1;            // 46
+-    uint32_t packed_mips : 1;      // 47
++    uint32_t height_minus_1 : 13;        // 45
++    xenos::DataDimension dimension : 2;  // 47
+     // Physical 4 KB page with mip 1 and smaller.
+     uint32_t mip_page : 17;  // 64
+ 
+@@ -160,8 +159,9 @@
+ 
+     // Whether this texture is a resolution-scaled resolve target.
+     uint32_t scaled_resolve : 1;  // 97
++    uint32_t packed_mips : 1;     // 98
+     // Least important in ==, so placed last.
+-    uint32_t is_valid : 1;  // 98
++    uint32_t is_valid : 1;  // 99
+ 
+     TextureKey() { MakeInvalid(); }
+     TextureKey(const TextureKey& key) { std::memcpy(this, &key, sizeof(*this)); }
+--- a/include/rex/graphics/shared_memory.h
++++ b/include/rex/graphics/shared_memory.h
+@@ -15,6 +15,7 @@
+ #include <utility>
+ #include <vector>
+ 
++#include <rex/graphics/fnr3_native_canvas.h>
+ #include <rex/memory.h>
+ #include <rex/thread/mutex.h>
+ 
+@@ -28,6 +29,9 @@
+  public:
+   static constexpr uint32_t kBufferSizeLog2 = 29;
+   static constexpr uint32_t kBufferSize = 1 << kBufferSizeLog2;
++  // Guest RAM followed by the window of GPU-only planes of a native guest
++  // canvas. The window has no CPU copy: it's never uploaded or watched.
++  uint32_t total_size() const { return total_size_; }
+ 
+   virtual ~SharedMemory();
+   // Call in the implementation-specific ClearCache.
+@@ -143,6 +147,7 @@
+ 
+  private:
+   memory::Memory& memory_;
++  const uint32_t total_size_ = FNR3NativeCanvas().PhysicalBytes();
+ 
+   // Log2 of invalidation granularity (the system page size, but the dependency
+   // on it is not hard - the access callback takes a range as an argument, and
+@@ -218,7 +223,8 @@
+     };
+   };
+   static constexpr uint32_t kWatchBucketSizeLog2 = 22;
+-  static constexpr uint32_t kWatchBucketCount = 1 << (kBufferSizeLog2 - kWatchBucketSizeLog2);
++  static constexpr uint32_t kWatchBucketCount =
++      fnr3::port::canvas::kMaxPhysicalBytes >> kWatchBucketSizeLog2;
+   WatchNode* watch_buckets_[kWatchBucketCount] = {};
+   // Allocation from pools - taking new WatchRanges and WatchNodes from the free
+   // list, and if there are none, creating a pool if the current one is fully
+--- a/include/rex/graphics/util/draw.h
++++ b/include/rex/graphics/util/draw.h
+@@ -16,6 +16,7 @@
+ #include <vector>
+ 
+ #include <rex/assert.h>
++#include <rex/graphics/fnr3_native_canvas.h>
+ #include <rex/graphics/pipeline/shader/shader.h>
+ #include <rex/graphics/register_file.h>
+ #include <rex/graphics/registers.h>
+@@ -485,6 +486,10 @@
+   // transfers between clears and first usage if clearing a subregion.
+   uint32_t depth_original_base;
+   uint32_t color_original_base;
++  // The same as base_tiles in the packed structures, which are limited to 11
++  // bits by the precompiled shaders, but with all the bits of the tile index.
++  uint32_t depth_base_tiles;
++  uint32_t color_base_tiles;
+ 
+   ResolveCoordinateInfo coordinate_info;
+   // Like coordinate_info.width_div_8, but not needed for shaders.
+@@ -516,12 +521,17 @@
+     return rb_copy_control.copy_src_select >= xenos::kMaxColorRenderTargets;
+   }
+ 
++  uint32_t GetCopyEdramBaseTiles() const {
++    return IsCopyingDepth() ? depth_base_tiles : color_base_tiles;
++  }
++
+   // See GetResolveEdramTileSpan documentation for explanation.
+   void GetCopyEdramTileSpan(uint32_t& base_out, uint32_t& row_length_used_out, uint32_t& rows_out,
+                             uint32_t& pitch_out) const {
+     ResolveEdramInfo edram_info = IsCopyingDepth() ? depth_edram_info : color_edram_info;
+     GetResolveEdramTileSpan(edram_info, coordinate_info, height_div_8, base_out,
+                             row_length_used_out, rows_out);
++    base_out += GetCopyEdramBaseTiles() - edram_info.base_tiles;
+     pitch_out = edram_info.pitch_tiles;
+   }
+ 
+--- a/include/rex/graphics/vulkan/render_target_cache.h
++++ b/include/rex/graphics/vulkan/render_target_cache.h
+@@ -392,14 +392,14 @@
+ 
+     // Same as RenderTargetKey::pitch_tiles_at_32bpp.
+     uint32_t pitch_tiles_at_32bpp : 8;  // 8
+-    // [0, 2047].
+-    uint32_t depth_base_tiles : xenos::kEdramBaseTilesBits;    // 19
+-    uint32_t color_0_base_tiles : xenos::kEdramBaseTilesBits;  // 30
++    // The same width as RenderTargetKey::base_tiles.
++    uint32_t depth_base_tiles : 16;  // 24
+ 
+-    uint32_t color_1_base_tiles : xenos::kEdramBaseTilesBits;  // 43
+-    uint32_t color_2_base_tiles : xenos::kEdramBaseTilesBits;  // 54
++    uint32_t color_0_base_tiles : 16;  // 48
++    uint32_t color_1_base_tiles : 16;  // 64
+ 
+-    uint32_t color_3_base_tiles : xenos::kEdramBaseTilesBits;  // 75
++    uint32_t color_2_base_tiles : 16;  // 80
++    uint32_t color_3_base_tiles : 16;  // 96
+ 
+     // Including all the padding, for a stable hash.
+     FramebufferKey() { Reset(); }
+@@ -593,6 +593,26 @@
+       int32_t source_to_dest : xenos::kEdramBaseTilesBits + 1;
+     };
+     TransferAddressConstant() : constant(0) { static_assert_size(*this, sizeof(constant)); }
++    // Native guest canvases need the whole 16-bit base difference, the pitches
++    // of surfaces up to 8192 pixels wide without 4x MSAA fit in 8 bits.
++    static constexpr uint32_t PitchBits(bool native_canvas) {
++      return native_canvas ? 8 : xenos::kEdramPitchTilesBits;
++    }
++    static constexpr uint32_t BaseBits(bool native_canvas) {
++      return native_canvas ? 16 : xenos::kEdramBaseTilesBits + 1;
++    }
++    bool Set(uint32_t dest_pitch_tiles, uint32_t source_pitch_tiles, uint32_t dest_base_tiles,
++             uint32_t source_base_tiles, bool native_canvas) {
++      if (!native_canvas) {
++        dest_pitch = dest_pitch_tiles;
++        source_pitch = source_pitch_tiles;
++        source_to_dest = int32_t(dest_base_tiles) - int32_t(source_base_tiles);
++        return true;
++      }
++      constant = (dest_pitch_tiles & 0xFF) | ((source_pitch_tiles & 0xFF) << 8) |
++                 ((dest_base_tiles - source_base_tiles) << 16);
++      return dest_pitch_tiles <= 0xFF && source_pitch_tiles <= 0xFF;
++    }
+     bool operator==(const TransferAddressConstant& other_constant) const {
+       return constant == other_constant.constant;
+     }
+@@ -698,6 +718,12 @@
+       uint32_t dispatch_first_tile : xenos::kEdramBaseTilesBits + 1;
+       uint32_t source_base_tiles : xenos::kEdramBaseTilesBits;
+     };
++    // Native guest canvas: the EDRAM buffer is only a copy between a dump and
++    // its resolve, tiles in the buffer and in the source are independent.
++    struct {
++      uint32_t native_buffer_first_tile : 16;
++      uint32_t native_source_first_tile : 16;
++    };
+     DumpOffsets() : offsets(0) { static_assert_size(*this, sizeof(offsets)); }
+     bool operator==(const DumpOffsets& other_offsets) const {
+       return offsets == other_offsets.offsets;
+@@ -808,9 +834,10 @@
+                               VulkanSharedMemory& shared_memory);
+ 
+   // Writes contents of host render targets within rectangles from
+-  // ResolveInfo::GetCopyEdramTileSpan to edram_buffer_.
++  // ResolveInfo::GetCopyEdramTileSpan to edram_buffer_. With a native guest
++  // canvas, dump_base is stored at dump_buffer_first_tile of the buffer.
+   bool DumpRenderTargets(uint32_t dump_base, uint32_t dump_row_length_used, uint32_t dump_rows,
+-                         uint32_t dump_pitch);
++                         uint32_t dump_pitch, uint32_t dump_buffer_first_tile);
+ 
+   bool gamma_render_target_as_unorm16_ = false;
+ 
+--- a/src/graphics/pipeline/render_target/cache.cpp
++++ b/src/graphics/pipeline/render_target/cache.cpp
+@@ -174,11 +174,12 @@
+                                                          xenos::MsaaSamples msaa_samples,
+                                                          bool is_64bpp, Rectangle* rectangles_out,
+                                                          const Rectangle* cutout) {
++  const uint32_t edram_tile_count = FNR3NativeCanvas().EdramTiles();
+   // EDRAM addressing wrapping must be handled by doing GetRangeRectangles for
+   // two clamped ranges, in this case start_tiles == end_tiles will also
+   // unambiguously mean an empty range rather than the entire EDRAM.
+-  assert_true(start_tiles < xenos::kEdramTileCount);
+-  assert_true(end_tiles <= xenos::kEdramTileCount);
++  assert_true(start_tiles < edram_tile_count);
++  assert_true(end_tiles <= edram_tile_count);
+   assert_true(start_tiles <= end_tiles);
+   // If start_tiles < base_tiles, this is the tail after EDRAM addressing
+   // wrapping.
+@@ -196,7 +197,7 @@
+   uint32_t rectangle_count = 0;
+   // If start_tiles < base_tiles, this is the tail after EDRAM addressing
+   // wrapping.
+-  uint32_t local_offset = start_tiles < base_tiles ? xenos::kEdramTileCount : 0;
++  uint32_t local_offset = start_tiles < base_tiles ? edram_tile_count : 0;
+   uint32_t local_start = local_offset + start_tiles - base_tiles;
+   uint32_t local_end = local_offset + end_tiles - base_tiles;
+   // Inclusive.
+@@ -336,7 +337,7 @@
+ void RenderTargetCache::InitializeCommon() {
+   assert_true(ownership_ranges_.empty());
+   ownership_ranges_.emplace(std::piecewise_construct, std::forward_as_tuple(uint32_t(0)),
+-                            std::forward_as_tuple(xenos::kEdramTileCount, RenderTargetKey(),
++                            std::forward_as_tuple(edram_tile_count_, RenderTargetKey(),
+                                                   RenderTargetKey(), RenderTargetKey()));
+ }
+ 
+@@ -344,7 +345,7 @@
+   ownership_ranges_.clear();
+   if (!shutting_down) {
+     ownership_ranges_.emplace(std::piecewise_construct, std::forward_as_tuple(uint32_t(0)),
+-                              std::forward_as_tuple(xenos::kEdramTileCount, RenderTargetKey(),
++                              std::forward_as_tuple(edram_tile_count_, RenderTargetKey(),
+                                                     RenderTargetKey(), RenderTargetKey()));
+   }
+ 
+@@ -462,7 +463,7 @@
+     if (normalized_depth_control.z_enable || normalized_depth_control.stencil_enable) {
+       depth_and_color_rts_used_bits |= 1;
+       auto rb_depth_info = regs.Get<reg::RB_DEPTH_INFO>();
+-      edram_bases[0] = rb_depth_info.depth_base;
++      edram_bases[0] = rb_depth_info.value & (edram_tile_count_ - 1);
+       // With pixel shader interlock, always the same addressing disregarding
+       // the format.
+       resource_formats[0] = interlock_barrier_only ? 0 : uint32_t(rb_depth_info.depth_format);
+@@ -474,7 +475,7 @@
+       auto color_info = regs.Get<reg::RB_COLOR_INFO>(reg::RB_COLOR_INFO::rt_register_indices[i]);
+       uint32_t rt_bit_index = 1 + i;
+       depth_and_color_rts_used_bits |= uint32_t(1) << rt_bit_index;
+-      edram_bases[rt_bit_index] = color_info.color_base;
++      edram_bases[rt_bit_index] = color_info.value & (edram_tile_count_ - 1);
+       xenos::ColorRenderTargetFormat color_format =
+           regs.Get<reg::RB_COLOR_INFO>(reg::RB_COLOR_INFO::rt_register_indices[i]).color_format;
+       bool is_64bpp = xenos::IsColorRenderTargetFormat64bpp(color_format);
+@@ -601,7 +602,7 @@
+   // after rounding to tiles, with a 32bpp depth buffer at 0 requiring 675
+   // tiles, and a 64bpp color buffer at 675 requiring 1350 tiles, but the
+   // smallest distance between two render target bases is 675 tiles).
+-  uint32_t rt_max_distance_tiles_at_64bpp = xenos::kEdramTileCount * 2;
++  uint32_t rt_max_distance_tiles_at_64bpp = edram_tile_count_ * 2;
+   if (REXCVAR_GET(mrt_edram_used_range_clamp_to_min) && edram_bases_sorted_count >= 2) {
+     for (uint32_t i = 1; i < edram_bases_sorted_count; ++i) {
+       const std::pair<uint32_t, uint32_t>& rt_base_prev = edram_bases_sorted[i - 1];
+@@ -616,7 +617,7 @@
+         edram_bases_sorted[edram_bases_sorted_count - 1];
+     rt_max_distance_tiles_at_64bpp =
+         std::min(rt_max_distance_tiles_at_64bpp,
+-                 (xenos::kEdramTileCount + edram_bases_sorted[0].first - rt_base_last.first)
++                 (edram_tile_count_ + edram_bases_sorted[0].first - rt_base_last.first)
+                      << (((rts_are_64bpp >> rt_base_last.second) & 1) ^ 1));
+   }
+ 
+@@ -654,7 +655,7 @@
+                                             rt_max_distance_tiles_at_64bpp >> (rt_is_64bpp ^ 1)),
+                                    ((i + 1 < edram_bases_sorted_count)
+                                         ? edram_bases_sorted[i + 1].first
+-                                        : (xenos::kEdramTileCount + edram_bases_sorted[0].first)) -
++                                        : (edram_tile_count_ + edram_bases_sorted[0].first)) -
+                                        rt_base);
+   }
+ 
+@@ -793,8 +794,9 @@
+     return 0;
+   }
+   // Down to the beginning of the render target in the next 11-bit EDRAM
+-  // addressing period.
+-  uint32_t tile_rows = (xenos::kEdramTileCount + (pitch_tiles_at_32bpp - 1)) / pitch_tiles_at_32bpp;
++  // addressing period, or the whole native guest canvas.
++  uint32_t tile_rows = FNR3NativeCanvas().RenderTargetRows(
++      pitch_tiles_at_32bpp, uint32_t(1) << uint32_t(msaa_samples >= xenos::MsaaSamples::k2X));
+   // Clamp to the guest limit (tile padding should exceed it) and to the host
+   // limit (tile padding mustn't exceed it).
+   static_assert(!(xenos::kTexture2DCubeMaxWidthHeight % xenos::kEdramTileHeightSamples),
+@@ -908,11 +910,11 @@
+     }
+   };
+   uint32_t resolve_area_end = base + (rows - 1) * pitch + row_length;
+-  get_rectangles_in_extent(base, std::min(resolve_area_end, xenos::kEdramTileCount), 0);
+-  if (resolve_area_end > xenos::kEdramTileCount) {
++  get_rectangles_in_extent(base, std::min(resolve_area_end, edram_tile_count_), 0);
++  if (resolve_area_end > edram_tile_count_) {
+     // The resolve area goes to the next EDRAM addressing period.
+-    get_rectangles_in_extent(0, std::min(resolve_area_end & (xenos::kEdramTileCount - 1), base),
+-                             xenos::kEdramTileCount);
++    get_rectangles_in_extent(0, std::min(resolve_area_end & (edram_tile_count_ - 1), base),
++                             edram_tile_count_);
+   }
+ }
+ 
+@@ -946,12 +948,12 @@
+   if (resolve_info.IsClearingDepth()) {
+     pitch_tiles_at_32bpp = resolve_info.depth_edram_info.pitch_tiles;
+     base_offset_tiles_at_32bpp =
+-        resolve_info.depth_edram_info.base_tiles - resolve_info.depth_original_base;
++        resolve_info.depth_base_tiles - resolve_info.depth_original_base;
+     msaa_samples = resolve_info.depth_edram_info.msaa_samples;
+   } else if (resolve_info.IsClearingColor()) {
+     pitch_tiles_at_32bpp = resolve_info.color_edram_info.pitch_tiles;
+     base_offset_tiles_at_32bpp =
+-        resolve_info.color_edram_info.base_tiles - resolve_info.color_original_base;
++        resolve_info.color_base_tiles - resolve_info.color_original_base;
+     if (resolve_info.color_edram_info.format_is_64bpp) {
+       assert_zero(pitch_tiles_at_32bpp & 1);
+       pitch_tiles_at_32bpp >>= 1;
+@@ -1033,9 +1035,9 @@
+   uint32_t depth_clear_length_tiles = 0;
+   if (resolve_info.IsClearingDepth()) {
+     depth_clear_start_tiles_base_relative =
+-        std::min(clear_start_tiles_at_32bpp, xenos::kEdramTileCount);
++        std::min(clear_start_tiles_at_32bpp, edram_tile_count_);
+     depth_clear_length_tiles =
+-        std::min(clear_start_tiles_at_32bpp + clear_length_tiles_at_32bpp, xenos::kEdramTileCount) -
++        std::min(clear_start_tiles_at_32bpp + clear_length_tiles_at_32bpp, edram_tile_count_) -
+         depth_clear_start_tiles_base_relative;
+   }
+   uint32_t color_clear_start_tiles_base_relative = 0;
+@@ -1043,10 +1045,10 @@
+   if (resolve_info.IsClearingColor()) {
+     color_clear_start_tiles_base_relative =
+         std::min(clear_start_tiles_at_32bpp << resolve_info.color_edram_info.format_is_64bpp,
+-                 xenos::kEdramTileCount);
++                 edram_tile_count_);
+     color_clear_length_tiles = std::min((clear_start_tiles_at_32bpp + clear_length_tiles_at_32bpp)
+                                             << resolve_info.color_edram_info.format_is_64bpp,
+-                                        xenos::kEdramTileCount) -
++                                        edram_tile_count_) -
+                                color_clear_start_tiles_base_relative;
+   }
+   if (depth_clear_length_tiles && color_clear_length_tiles) {
+@@ -1054,20 +1056,20 @@
+     // until the depth, in the current or the next 11 bits of the tile index.
+     uint32_t depth_clear_start_tiles_wrapped =
+         (resolve_info.depth_original_base + depth_clear_start_tiles_base_relative) &
+-        (xenos::kEdramTileCount - 1);
++        (edram_tile_count_ - 1);
+     uint32_t color_clear_start_tiles_wrapped =
+         (resolve_info.color_original_base + color_clear_start_tiles_base_relative) &
+-        (xenos::kEdramTileCount - 1);
++        (edram_tile_count_ - 1);
+     depth_clear_length_tiles =
+         std::min(depth_clear_length_tiles,
+                  ((color_clear_start_tiles_wrapped < depth_clear_start_tiles_wrapped)
+-                      ? xenos::kEdramTileCount
++                      ? edram_tile_count_
+                       : 0) +
+                      color_clear_start_tiles_wrapped - depth_clear_start_tiles_wrapped);
+     color_clear_length_tiles =
+         std::min(color_clear_length_tiles,
+                  ((depth_clear_start_tiles_wrapped < color_clear_start_tiles_wrapped)
+-                      ? xenos::kEdramTileCount
++                      ? edram_tile_count_
+                       : 0) +
+                      depth_clear_start_tiles_wrapped - color_clear_start_tiles_wrapped);
+   }
+@@ -1127,7 +1129,7 @@
+ void RenderTargetCache::PixelShaderInterlockFullEdramBarrierPlaced() {
+   assert_true(GetPath() == Path::kPixelShaderInterlock);
+   // Clear ownership - any overlap of data written before the barrier is safe.
+-  OwnershipRange empty_range(xenos::kEdramTileCount, RenderTargetKey(), RenderTargetKey(),
++  OwnershipRange empty_range(edram_tile_count_, RenderTargetKey(), RenderTargetKey(),
+                              RenderTargetKey());
+   if (ownership_ranges_.size() == 1) {
+     // Do not reallocate map elements if not needed (either nothing drawn since
+@@ -1136,7 +1138,7 @@
+     // at 0.
+     assert_true(!ownership_ranges_.begin()->first);
+     OwnershipRange& all_edram_range = ownership_ranges_.begin()->second;
+-    assert_true(all_edram_range.end_tiles == xenos::kEdramTileCount);
++    assert_true(all_edram_range.end_tiles == edram_tile_count_);
+     all_edram_range = empty_range;
+     return;
+   }
+@@ -1180,8 +1182,8 @@
+                                                              uint32_t length_tiles) const {
+   // xenos::kEdramTileCount with length 0 is fine if both the start and the end
+   // are clamped to xenos::kEdramTileCount.
+-  assert_true(start_tiles_base_relative <= (xenos::kEdramTileCount - uint32_t(length_tiles != 0)));
+-  assert_true(length_tiles <= xenos::kEdramTileCount);
++  assert_true(start_tiles_base_relative <= (edram_tile_count_ - uint32_t(length_tiles != 0)));
++  assert_true(length_tiles <= edram_tile_count_);
+   if (length_tiles == 0) {
+     return false;
+   }
+@@ -1222,15 +1224,15 @@
+   // start_tiles_base_relative may already be in the next 11 bits - wrap the
+   // start tile index to use the same code as if that was not the case.
+   uint32_t start_tiles =
+-      (dest.base_tiles + start_tiles_base_relative) & (xenos::kEdramTileCount - 1);
++      (dest.base_tiles + start_tiles_base_relative) & (edram_tile_count_ - 1);
+   uint32_t end_tiles = start_tiles + length_tiles;
+-  if (would_require_transfers_in_extent(start_tiles, std::min(end_tiles, xenos::kEdramTileCount))) {
++  if (would_require_transfers_in_extent(start_tiles, std::min(end_tiles, edram_tile_count_))) {
+     return true;
+   }
+-  if (end_tiles > xenos::kEdramTileCount) {
++  if (end_tiles > edram_tile_count_) {
+     // The check extent goes to the next EDRAM addressing period.
+     if (would_require_transfers_in_extent(
+-            0, std::min(end_tiles & (xenos::kEdramTileCount - 1), start_tiles))) {
++            0, std::min(end_tiles & (edram_tile_count_ - 1), start_tiles))) {
+       return true;
+     }
+   }
+@@ -1243,8 +1245,8 @@
+                                         const Transfer::Rectangle* resolve_clear_cutout) {
+   // xenos::kEdramTileCount with length 0 is fine if both the start and the end
+   // are clamped to xenos::kEdramTileCount.
+-  assert_true(start_tiles_base_relative <= (xenos::kEdramTileCount - uint32_t(length_tiles != 0)));
+-  assert_true(length_tiles <= xenos::kEdramTileCount);
++  assert_true(start_tiles_base_relative <= (edram_tile_count_ - uint32_t(length_tiles != 0)));
++  assert_true(length_tiles <= edram_tile_count_);
+   if (length_tiles == 0) {
+     return;
+   }
+@@ -1376,12 +1378,12 @@
+   // start_tiles_base_relative may already be in the next 11 bits - wrap the
+   // start tile index to use the same code as if that was not the case.
+   uint32_t start_tiles =
+-      (dest.base_tiles + start_tiles_base_relative) & (xenos::kEdramTileCount - 1);
++      (dest.base_tiles + start_tiles_base_relative) & (edram_tile_count_ - 1);
+   uint32_t end_tiles = start_tiles + length_tiles;
+-  change_ownership_in_extent(start_tiles, std::min(end_tiles, xenos::kEdramTileCount));
+-  if (end_tiles > xenos::kEdramTileCount) {
++  change_ownership_in_extent(start_tiles, std::min(end_tiles, edram_tile_count_));
++  if (end_tiles > edram_tile_count_) {
+     // The ownership change extent goes to the next EDRAM addressing period.
+-    change_ownership_in_extent(0, std::min(end_tiles & (xenos::kEdramTileCount - 1), start_tiles));
++    change_ownership_in_extent(0, std::min(end_tiles & (edram_tile_count_ - 1), start_tiles));
+   }
+ }
+ 
+--- a/src/graphics/pipeline/texture/cache.cpp
++++ b/src/graphics/pipeline/texture/cache.cpp
+@@ -336,8 +336,10 @@
+   if (length_unscaled == 0) {
+     return;
+   }
+-  start_unscaled &= 0x1FFFFFFF;
+-  length_unscaled = std::min(length_unscaled, 0x20000000 - start_unscaled);
++  if (start_unscaled >= shared_memory().total_size()) {
++    start_unscaled &= SharedMemory::kBufferSize - 1;
++  }
++  length_unscaled = std::min(length_unscaled, shared_memory().total_size() - start_unscaled);
+ 
+   if (IsDrawResolutionScaled()) {
+     uint32_t page_first = start_unscaled >> 12;
+@@ -465,6 +467,21 @@
+ }
+ 
+ namespace {
++const fnr3::port::canvas::PlaneBridge* FNR3PlaneBridge() {
++  using Getter = fnr3::port::canvas::PlaneBridge* (*)();
++  static const fnr3::port::canvas::PlaneBridge* const bridge =
++      []() -> const fnr3::port::canvas::PlaneBridge* {
++#if defined(_WIN32)
++    const auto getter =
++        reinterpret_cast<Getter>(GetProcAddress(GetModuleHandleW(nullptr), "Fnr3GetPlaneBridge"));
++#else
++    const auto getter = reinterpret_cast<Getter>(dlsym(RTLD_DEFAULT, "Fnr3GetPlaneBridge"));
++#endif
++    const auto* result = FNR3NativeCanvas().Enabled() && getter ? getter() : nullptr;
++    return result && result->version == fnr3::port::canvas::kPlaneBridgeVersion ? result : nullptr;
++  }();
++  return bridge;
++}
+ fnr3::port::NativeGlyphBridge* FNR3GlyphBridge() {
+   using Getter = fnr3::port::NativeGlyphBridge* (*)();
+   // Host export exists before the plugin is loaded. Resolve the function once;
+@@ -1096,7 +1113,8 @@
+ 
+   xenos::TextureFormat format = GetBaseFormat(fetch.format);
+ 
+-  key_out.base_page = base_page;
++  // The planes of a native guest canvas only have a page in guest RAM.
++  key_out.base_page = fnr3::port::canvas::TranslatePlanePage(FNR3PlaneBridge(), base_page);
+   key_out.mip_page = mip_page;
+   key_out.dimension = fetch.dimension;
+   key_out.width_minus_1 = width_minus_1;
+--- a/src/graphics/shared_memory.cpp
++++ b/src/graphics/shared_memory.cpp
+@@ -15,13 +15,29 @@
+ 
+ #include <rex/assert.h>
+ #include <rex/bit.h>
++#include <rex/cvar.h>
+ #include <rex/dbg.h>
+ #include <rex/graphics/shared_memory.h>
+ #include <rex/math.h>
+ #include <rex/memory.h>
+ 
++REXCVAR_DEFINE_INT32(fnr3_canvas_width, 0, "GPU",
++                     "FNR3 native guest canvas width rendered in one EDRAM band (0 - original)")
++    .range(0, 3840)
++    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
++REXCVAR_DEFINE_INT32(fnr3_canvas_height, 0, "GPU",
++                     "FNR3 native guest canvas height rendered in one EDRAM band (0 - original)")
++    .range(0, 2160)
++    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
++
+ namespace rex::graphics {
+ 
++const fnr3::port::canvas::NativeCanvas& FNR3NativeCanvas() {
++  static const fnr3::port::canvas::NativeCanvas canvas{
++      uint32_t(REXCVAR_GET(fnr3_canvas_width)), uint32_t(REXCVAR_GET(fnr3_canvas_height))};
++  return canvas;
++}
++
+ SharedMemory::SharedMemory(memory::Memory& memory) : memory_(memory) {
+   page_size_log2_ = rex::log2_ceil(uint32_t(rex::memory::page_size()));
+ }
+@@ -31,7 +47,7 @@
+ }
+ 
+ void SharedMemory::InitializeCommon() {
+-  num_system_page_flags_ = ((kBufferSize >> page_size_log2_) + 63) / 64;
++  num_system_page_flags_ = ((total_size_ >> page_size_log2_) + 63) / 64;
+   system_page_flags_valid_.assign(num_system_page_flags_, 0);
+   system_page_flags_valid_and_gpu_written_.assign(num_system_page_flags_, 0);
+ 
+@@ -43,12 +59,11 @@
+   assert_true(granularity_log2 <= kBufferSizeLog2);
+   assert_true(host_gpu_memory_sparse_granularity_log2_ == UINT32_MAX);
+   host_gpu_memory_sparse_granularity_log2_ = granularity_log2;
+-  host_gpu_memory_sparse_allocated_.resize(
+-      size_t(1) << (std::max(kBufferSizeLog2 - granularity_log2, uint32_t(6)) - 6));
++  host_gpu_memory_sparse_allocated_.resize(((total_size_ >> granularity_log2) + 63) / 64);
+ }
+ 
+ void SharedMemory::ShutdownCommon() {
+-  FireWatches(0, (kBufferSize - 1) >> page_size_log2_, false);
++  FireWatches(0, (total_size_ - 1) >> page_size_log2_, false);
+   assert_true(global_watches_.empty());
+   // No watches now, so no references to the pools accessible by guest threads -
+   // safe not to enter the global critical region.
+@@ -107,7 +122,7 @@
+ 
+ void SharedMemory::ClearCache() {
+   // Keeping GPU-written data, so "invalidated by GPU".
+-  FireWatches(0, (kBufferSize - 1) >> page_size_log2_, true);
++  FireWatches(0, (total_size_ - 1) >> page_size_log2_, true);
+   // No watches now, so no references to the pools accessible by guest threads -
+   // safe not to enter the global critical region.
+   watch_node_first_free_ = nullptr;
+@@ -157,10 +172,10 @@
+                                                          void* callback_context,
+                                                          void* callback_data,
+                                                          uint64_t callback_argument) {
+-  if (length == 0 || start >= kBufferSize) {
++  if (length == 0 || start >= total_size_) {
+     return nullptr;
+   }
+-  length = std::min(length, kBufferSize - start);
++  length = std::min(length, total_size_ - start);
+   uint32_t watch_page_first = start >> page_size_log2_;
+   uint32_t watch_page_last = (start + length - 1) >> page_size_log2_;
+   uint32_t bucket_first = watch_page_first << page_size_log2_ >> kWatchBucketSizeLog2;
+@@ -255,10 +270,10 @@
+ }
+ 
+ void SharedMemory::RangeWrittenByGpu(uint32_t start, uint32_t length) {
+-  if (length == 0 || start >= kBufferSize) {
++  if (length == 0 || start >= total_size_) {
+     return;
+   }
+-  length = std::min(length, kBufferSize - start);
++  length = std::min(length, total_size_ - start);
+   uint32_t end = start + length - 1;
+   uint32_t page_first = start >> page_size_log2_;
+   uint32_t page_last = end >> page_size_log2_;
+@@ -281,10 +296,10 @@
+ }
+ 
+ void SharedMemory::MakeRangeValid(uint32_t start, uint32_t length, bool written_by_gpu) {
+-  if (length == 0 || start >= kBufferSize) {
++  if (length == 0 || start >= total_size_) {
+     return;
+   }
+-  length = std::min(length, kBufferSize - start);
++  length = std::min(length, total_size_ - start);
+   uint32_t last = start + length - 1;
+   uint32_t valid_page_first = start >> page_size_log2_;
+   uint32_t valid_page_last = last >> page_size_log2_;
+@@ -308,7 +323,8 @@
+     }
+   }
+ 
+-  if (memory_invalidation_callback_handle_) {
++  // Guest RAM only, the plane window can't be written by the CPU.
++  if (memory_invalidation_callback_handle_ && start < kBufferSize) {
+     memory().EnablePhysicalMemoryAccessCallbacks(
+         valid_page_first << page_size_log2_,
+         (valid_page_last - valid_page_first + 1) << page_size_log2_, true, false);
+@@ -351,7 +367,7 @@
+     if (!length) {
+       continue;
+     }
+-    if (start > kBufferSize || (kBufferSize - start) < length) {
++    if (start > total_size_ || (total_size_ - start) < length) {
+       return false;
+     }
+     merged_ranges.emplace_back(start, length);
+@@ -541,7 +557,7 @@
+   if (!length) {
+     return true;
+   }
+-  if (start > kBufferSize || (kBufferSize - start) < length) {
++  if (start > total_size_ || (total_size_ - start) < length) {
+     return false;
+   }
+   uint32_t page_first = start >> page_size_log2_;
+--- a/src/graphics/util/draw.cpp
++++ b/src/graphics/util/draw.cpp
+@@ -1032,6 +1032,7 @@
+       REXCVAR_GET(half_pixel_offset) &&
+       regs.Get<reg::PA_SU_VTX_CNTL>().pix_center == xenos::PixelCenter::kD3DZero;
+   int32_t exp_bias = is_depth ? 0 : rb_copy_dest_info.copy_dest_exp_bias;
++  const uint32_t edram_tile_count = FNR3NativeCanvas().EdramTiles();
+   ResolveEdramInfo depth_edram_info;
+   depth_edram_info.packed = 0;
+   if (is_depth || rb_copy_control.depth_clear_enable) {
+@@ -1040,13 +1041,16 @@
+     depth_edram_info.is_depth = 1;
+     // If wrapping happens, it's fine, it doesn't matter how many times and
+     // where modulo xenos::kEdramTileCount is applied in this context.
+-    depth_edram_info.base_tiles = rb_depth_info.depth_base + edram_base_offset_tiles;
++    const uint32_t depth_base = rb_depth_info.value & (edram_tile_count - 1);
++    info_out.depth_base_tiles = (depth_base + edram_base_offset_tiles) & (edram_tile_count - 1);
++    depth_edram_info.base_tiles = info_out.depth_base_tiles;
+     depth_edram_info.format = uint32_t(rb_depth_info.depth_format);
+     depth_edram_info.format_is_64bpp = 0;
+     depth_edram_info.fill_half_pixel_offset = uint32_t(fill_half_pixel_offset);
+-    info_out.depth_original_base = rb_depth_info.depth_base;
++    info_out.depth_original_base = depth_base;
+   } else {
+     info_out.depth_original_base = 0;
++    info_out.depth_base_tiles = 0;
+   }
+   info_out.depth_edram_info = depth_edram_info;
+   ResolveEdramInfo color_edram_info;
+@@ -1061,7 +1065,10 @@
+     color_edram_info.is_depth = 0;
+     // If wrapping happens, it's fine, it doesn't matter how many times and
+     // where modulo xenos::kEdramTileCount is applied in this context.
+-    color_edram_info.base_tiles = color_info.color_base + (edram_base_offset_tiles << is_64bpp);
++    const uint32_t color_base = color_info.value & (edram_tile_count - 1);
++    info_out.color_base_tiles =
++        (color_base + (edram_base_offset_tiles << is_64bpp)) & (edram_tile_count - 1);
++    color_edram_info.base_tiles = info_out.color_base_tiles;
+     color_edram_info.format = uint32_t(color_info.color_format);
+     color_edram_info.format_is_64bpp = is_64bpp;
+     color_edram_info.fill_half_pixel_offset = uint32_t(fill_half_pixel_offset);
+@@ -1075,9 +1082,10 @@
+       // to create a new copy info structure with one more bit just for this).
+       exp_bias = std::min(exp_bias + int32_t(5), int32_t(31));
+     }
+-    info_out.color_original_base = color_info.color_base;
++    info_out.color_original_base = color_base;
+   } else {
+     info_out.color_original_base = 0;
++    info_out.color_base_tiles = 0;
+   }
+   info_out.color_edram_info = color_edram_info;
+ 
+--- a/src/graphics/vulkan/render_target_cache.cpp
++++ b/src/graphics/vulkan/render_target_cache.cpp
+@@ -487,10 +487,30 @@
+   // EDRAM contents reinterpretation buffer.
+   // 90 MB with 9x resolution scaling - within the minimum
+   // maxStorageBufferRange.
++  const fnr3::port::canvas::NativeCanvas& native_canvas = FNR3NativeCanvas();
++  if (native_canvas.Enabled()) {
++    // The interlock path addresses the whole EDRAM from guest shaders, and
++    // scaled shaders have the original period built in.
++    if (!native_canvas.Valid() || GetPath() != Path::kHostRenderTargets ||
++        IsDrawResolutionScaled()) {
++      REXGPU_ERROR(
++          "FNR3 native canvas {}x{} needs host render targets, draw scale 1 and a supported size",
++          native_canvas.width, native_canvas.height);
++      Shutdown();
++      return false;
++    }
++    REXGPU_WARN(
++        "FNR3 native canvas {}x{}: surface {}x{} ({} tiles), EDRAM address space {} tiles, "
++        "copy buffer {} tiles, plane window {} MB",
++        native_canvas.width, native_canvas.height, native_canvas.width,
++        native_canvas.SurfaceHeight(), native_canvas.SurfaceTiles(), native_canvas.EdramTiles(),
++        native_canvas.EdramBufferTiles(), native_canvas.WindowBytes() >> 20);
++  }
+   if (!ui::vulkan::util::CreateDedicatedAllocationBuffer(
+           vulkan_device,
+-          VkDeviceSize(xenos::kEdramSizeBytes *
+-                       (draw_resolution_scale_x() * draw_resolution_scale_y())),
++          VkDeviceSize(xenos::kEdramSizeBytes / xenos::kEdramTileCount) *
++              native_canvas.EdramBufferTiles() *
++              (draw_resolution_scale_x() * draw_resolution_scale_y()),
+           VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+               VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+           ui::vulkan::util::MemoryPurpose::kDeviceLocal, edram_buffer_, edram_buffer_memory_)) {
+@@ -632,12 +652,28 @@
+     // Somewhat verification whether resolve_copy_shaders_ is up to date.
+     assert_true(resolve_copy_shader_code.unscaled && resolve_copy_shader_code.unscaled_size_bytes &&
+                 resolve_copy_shader_code.scaled && resolve_copy_shader_code.scaled_size_bytes);
++    const uint32_t* resolve_copy_code = draw_resolution_scaled ? resolve_copy_shader_code.scaled
++                                                               : resolve_copy_shader_code.unscaled;
++    size_t resolve_copy_code_size_bytes = draw_resolution_scaled
++                                              ? resolve_copy_shader_code.scaled_size_bytes
++                                              : resolve_copy_shader_code.unscaled_size_bytes;
++    std::vector<uint32_t> native_canvas_code;
++    if (native_canvas.Enabled()) {
++      native_canvas_code.assign(resolve_copy_code,
++                                resolve_copy_code + resolve_copy_code_size_bytes / sizeof(uint32_t));
++      if (!fnr3::port::canvas::PatchResolvePeriod(native_canvas_code.data(),
++                                                  native_canvas_code.size(),
++                                                  native_canvas.EdramBufferTiles())) {
++        REXGPU_ERROR("FNR3 native canvas: unexpected EDRAM period in the resolve shader {}",
++                     resolve_copy_shader_info.debug_name);
++        Shutdown();
++        return false;
++      }
++      resolve_copy_code = native_canvas_code.data();
++    }
+     VkPipeline resolve_copy_pipeline = ui::vulkan::util::CreateComputePipeline(
+-        vulkan_device, resolve_copy_pipeline_layout_,
+-        draw_resolution_scaled ? resolve_copy_shader_code.scaled
+-                               : resolve_copy_shader_code.unscaled,
+-        draw_resolution_scaled ? resolve_copy_shader_code.scaled_size_bytes
+-                               : resolve_copy_shader_code.unscaled_size_bytes);
++        vulkan_device, resolve_copy_pipeline_layout_, resolve_copy_code,
++        resolve_copy_code_size_bytes);
+     if (resolve_copy_pipeline == VK_NULL_HANDLE) {
+       REXGPU_ERROR(
+           "VulkanRenderTargetCache: Failed to create the resolve copy "
+@@ -1204,7 +1240,24 @@
+           uint32_t dump_rows;
+           uint32_t dump_pitch;
+           resolve_info.GetCopyEdramTileSpan(dump_base, dump_row_length_used, dump_rows, dump_pitch);
+-          if (!DumpRenderTargets(dump_base, dump_row_length_used, dump_rows, dump_pitch)) {
++          // The copy buffer starts at the base of the resolved area.
++          uint32_t dump_buffer_first_tile = 0;
++          const fnr3::port::canvas::NativeCanvas& native_canvas = FNR3NativeCanvas();
++          if (native_canvas.Enabled()) {
++            dump_buffer_first_tile = dump_base - resolve_info.GetCopyEdramBaseTiles();
++            if (!dump_rows || dump_buffer_first_tile + (dump_rows - 1) * dump_pitch +
++                                      dump_row_length_used >
++                                  native_canvas.EdramBufferTiles()) {
++              REXGPU_ERROR(
++                  "FNR3 native canvas: resolve of {} rows with pitch {} exceeds the {}-tile copy "
++                  "buffer",
++                  dump_rows, dump_pitch, native_canvas.EdramBufferTiles());
++              return false;
++            }
++            copy_shader_constants.dest_relative.edram_info.base_tiles = 0;
++          }
++          if (!DumpRenderTargets(dump_base, dump_row_length_used, dump_rows, dump_pitch,
++                                 dump_buffer_first_tile)) {
+             REXGPU_ERROR("VulkanRenderTargetCache: Failed to dump host render targets for resolve");
+             return false;
+           }
+@@ -1330,6 +1383,11 @@
+   } else {
+     copied = true;
+   }
++  if (written_address_out >= SharedMemory::kBufferSize) {
++    // The planes of a native guest canvas have no guest memory to read back to.
++    written_address_out = 0;
++    written_length_out = 0;
++  }
+ 
+   // Clearing.
+   bool cleared = false;
+@@ -2682,6 +2740,9 @@
+   spv::Id dest_tile_pixel_y =
+       builder.createBinOp(spv::OpUMod, type_uint, dest_pixel_y, const_dest_tile_height_pixels);
+ 
++  const bool native_canvas = FNR3NativeCanvas().Enabled();
++  const uint32_t address_pitch_bits = TransferAddressConstant::PitchBits(native_canvas);
++  const uint32_t address_base_bits = TransferAddressConstant::BaseBits(native_canvas);
+   assert_true(push_constants_member_address != UINT32_MAX);
+   id_vector_temp.clear();
+   id_vector_temp.push_back(builder.makeIntConstant(int32_t(push_constants_member_address)));
+@@ -2696,7 +2757,7 @@
+           spv::OpIMul, type_uint,
+           builder.createTriOp(spv::OpBitFieldUExtract, type_uint, address_constant,
+                               builder.makeUintConstant(0),
+-                              builder.makeUintConstant(xenos::kEdramPitchTilesBits)),
++                              builder.makeUintConstant(address_pitch_bits)),
+           dest_tile_index_y),
+       dest_tile_index_x);
+ 
+@@ -3033,15 +3094,15 @@
+               builder.createUnaryOp(spv::OpBitcast, type_int, dest_tile_index),
+               builder.createTriOp(spv::OpBitFieldSExtract, type_int,
+                                   builder.createUnaryOp(spv::OpBitcast, type_int, address_constant),
+-                                  builder.makeUintConstant(xenos::kEdramPitchTilesBits * 2),
+-                                  builder.makeUintConstant(xenos::kEdramBaseTilesBits + 1)))),
+-      builder.makeUintConstant(xenos::kEdramTileCount - 1));
++                                  builder.makeUintConstant(address_pitch_bits * 2),
++                                  builder.makeUintConstant(address_base_bits)))),
++      builder.makeUintConstant(edram_tile_count() - 1));
+   // Split the source 32bpp tile index into X and Y tile index within the source
+   // image.
+   spv::Id source_pitch_tiles =
+       builder.createTriOp(spv::OpBitFieldUExtract, type_uint, address_constant,
+-                          builder.makeUintConstant(xenos::kEdramPitchTilesBits),
+-                          builder.makeUintConstant(xenos::kEdramPitchTilesBits));
++                          builder.makeUintConstant(address_pitch_bits),
++                          builder.makeUintConstant(address_pitch_bits));
+   spv::Id source_tile_index_y =
+       builder.createBinOp(spv::OpUDiv, type_uint, source_tile_index, source_pitch_tiles);
+   spv::Id source_tile_index_x =
+@@ -4038,15 +4099,15 @@
+                             spv::OpBitFieldSExtract, type_int,
+                             builder.createUnaryOp(spv::OpBitcast, type_int,
+                                                   host_depth_address_constant),
+-                            builder.makeUintConstant(xenos::kEdramPitchTilesBits * 2),
+-                            builder.makeUintConstant(xenos::kEdramBaseTilesBits + 1)))),
+-                builder.makeUintConstant(xenos::kEdramTileCount - 1));
++                            builder.makeUintConstant(address_pitch_bits * 2),
++                            builder.makeUintConstant(address_base_bits)))),
++                builder.makeUintConstant(edram_tile_count() - 1));
+             // Split the host depth source tile index into X and Y tile index
+             // within the source image.
+             spv::Id host_depth_source_pitch_tiles =
+                 builder.createTriOp(spv::OpBitFieldUExtract, type_uint, host_depth_address_constant,
+-                                    builder.makeUintConstant(xenos::kEdramPitchTilesBits),
+-                                    builder.makeUintConstant(xenos::kEdramPitchTilesBits));
++                                    builder.makeUintConstant(address_pitch_bits),
++                                    builder.makeUintConstant(address_pitch_bits));
+             spv::Id host_depth_source_tile_index_y =
+                 builder.createBinOp(spv::OpUDiv, type_uint, host_depth_source_tile_index,
+                                     host_depth_source_pitch_tiles);
+@@ -4586,6 +4647,7 @@
+     const uint64_t* render_target_resolve_clear_values,
+     const Transfer::Rectangle* resolve_clear_rectangle) {
+   assert_true(GetPath() == Path::kHostRenderTargets);
++  const bool native_canvas = FNR3NativeCanvas().Enabled();
+ 
+   const ui::vulkan::VulkanDevice* const vulkan_device = command_processor_.GetVulkanDevice();
+   uint64_t current_submission = command_processor_.GetCurrentSubmission();
+@@ -5204,10 +5266,12 @@
+           assert_not_null(host_depth_source_vulkan_rt);
+           RenderTargetKey host_depth_source_rt_key = host_depth_source_vulkan_rt->key();
+           TransferAddressConstant host_depth_address_constant;
+-          host_depth_address_constant.dest_pitch = dest_pitch_tiles;
+-          host_depth_address_constant.source_pitch = host_depth_source_rt_key.GetPitchTiles();
+-          host_depth_address_constant.source_to_dest =
+-              int32_t(dest_rt_key.base_tiles) - int32_t(host_depth_source_rt_key.base_tiles);
++          if (!host_depth_address_constant.Set(
++                  dest_pitch_tiles, host_depth_source_rt_key.GetPitchTiles(),
++                  dest_rt_key.base_tiles, host_depth_source_rt_key.base_tiles, native_canvas)) {
++            REXGPU_ERROR("FNR3 native canvas: unsupported host depth transfer pitch");
++            continue;
++          }
+           if (last_host_depth_address_constant != host_depth_address_constant) {
+             last_host_depth_address_constant = host_depth_address_constant;
+             transfer_push_constants_set &= ~kTransferUsedPushConstantDwordHostDepthAddressBit;
+@@ -5217,10 +5281,12 @@
+             kTransferUsedPushConstantDwordAddressBit) {
+           RenderTargetKey source_rt_key = source_vulkan_rt.key();
+           TransferAddressConstant address_constant;
+-          address_constant.dest_pitch = dest_pitch_tiles;
+-          address_constant.source_pitch = source_rt_key.GetPitchTiles();
+-          address_constant.source_to_dest =
+-              int32_t(dest_rt_key.base_tiles) - int32_t(source_rt_key.base_tiles);
++          if (!address_constant.Set(dest_pitch_tiles, source_rt_key.GetPitchTiles(),
++                                    dest_rt_key.base_tiles, source_rt_key.base_tiles,
++                                    native_canvas)) {
++            REXGPU_ERROR("FNR3 native canvas: unsupported transfer pitch");
++            continue;
++          }
+           if (last_address_constant != address_constant) {
+             last_address_constant = address_constant;
+             transfer_push_constants_set &= ~kTransferUsedPushConstantDwordAddressBit;
+@@ -5596,8 +5662,11 @@
+   spv::Id offsets_constant = builder.createLoad(
+       builder.createAccessChain(spv::StorageClassPushConstant, push_constants, id_vector_temp),
+       spv::NoPrecision);
++  // DumpOffsets: buffer tile in the lower part, position in the source in the
++  // upper one.
++  const bool native_canvas = FNR3NativeCanvas().Enabled();
+   spv::Id const_edram_base_tiles_bits_plus_1 =
+-      builder.makeUintConstant(xenos::kEdramBaseTilesBits + 1);
++      builder.makeUintConstant(native_canvas ? 16 : xenos::kEdramBaseTilesBits + 1);
+   spv::Id edram_tile_index_non_wrapped =
+       builder.createBinOp(spv::OpIAdd, type_uint,
+                           builder.createTriOp(spv::OpBitFieldUExtract, type_uint, offsets_constant,
+@@ -5611,7 +5680,7 @@
+       builder.createBinOp(
+           spv::OpIMul, type_uint, builder.makeUintConstant(tile_width * tile_height),
+           builder.createBinOp(spv::OpBitwiseAnd, type_uint, edram_tile_index_non_wrapped,
+-                              builder.makeUintConstant(xenos::kEdramTileCount - 1))),
++                              builder.makeUintConstant(FNR3NativeCanvas().EdramBufferTiles() - 1))),
+       builder.createBinOp(
+           spv::OpIAdd, type_uint,
+           builder.createBinOp(spv::OpIMul, type_uint, const_tile_width, tile_sample_y),
+@@ -5634,11 +5703,15 @@
+   }
+ 
+   // Get the linear tile index within the source texture.
+-  spv::Id source_tile_index = builder.createBinOp(
+-      spv::OpISub, type_uint, edram_tile_index_non_wrapped,
++  spv::Id source_tile_offset =
+       builder.createTriOp(spv::OpBitFieldUExtract, type_uint, offsets_constant,
+                           const_edram_base_tiles_bits_plus_1,
+-                          builder.makeUintConstant(xenos::kEdramBaseTilesBits)));
++                          builder.makeUintConstant(native_canvas ? 16 : xenos::kEdramBaseTilesBits));
++  spv::Id source_tile_index =
++      native_canvas ? builder.createBinOp(spv::OpIAdd, type_uint, source_tile_offset,
++                                          rectangle_tile_index)
++                    : builder.createBinOp(spv::OpISub, type_uint, edram_tile_index_non_wrapped,
++                                          source_tile_offset);
+   // Split the linear tile index in the source texture into X and Y in tiles.
+   spv::Id source_pitch_tiles =
+       builder.createTriOp(spv::OpBitFieldUExtract, type_uint, pitches_constant,
+@@ -6123,8 +6196,10 @@
+ }
+ 
+ bool VulkanRenderTargetCache::DumpRenderTargets(uint32_t dump_base, uint32_t dump_row_length_used,
+-                                                uint32_t dump_rows, uint32_t dump_pitch) {
++                                                uint32_t dump_rows, uint32_t dump_pitch,
++                                                uint32_t dump_buffer_first_tile) {
+   assert_true(GetPath() == Path::kHostRenderTargets);
++  const bool native_canvas = FNR3NativeCanvas().Enabled();
+ 
+   GetResolveCopyRectanglesToDump(dump_base, dump_row_length_used, dump_rows, dump_pitch,
+                                  dump_rectangles_);
+@@ -6225,12 +6300,19 @@
+     }
+ 
+     DumpOffsets offsets;
+-    offsets.source_base_tiles = rt_key.base_tiles;
++    if (!native_canvas) {
++      offsets.source_base_tiles = rt_key.base_tiles;
++    }
+     ResolveCopyDumpRectangle::Dispatch dispatches[ResolveCopyDumpRectangle::kMaxDispatches];
+     uint32_t dispatch_count = rectangle.GetDispatches(dump_pitch, dump_row_length_used, dispatches);
+     for (uint32_t i = 0; i < dispatch_count; ++i) {
+       const ResolveCopyDumpRectangle::Dispatch& dispatch = dispatches[i];
+-      offsets.dispatch_first_tile = dump_base + dispatch.offset;
++      if (native_canvas) {
++        offsets.native_buffer_first_tile = dump_buffer_first_tile + dispatch.offset;
++        offsets.native_source_first_tile = dump_base + dispatch.offset - rt_key.base_tiles;
++      } else {
++        offsets.dispatch_first_tile = dump_base + dispatch.offset;
++      }
+       if (last_offsets != offsets) {
+         last_offsets = offsets;
+         offsets_bound = false;
+--- a/src/graphics/vulkan/shared_memory.cpp
++++ b/src/graphics/vulkan/shared_memory.cpp
+@@ -55,7 +55,7 @@
+   buffer_create_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+   buffer_create_info.pNext = nullptr;
+   buffer_create_info.flags = sparse_flags;
+-  buffer_create_info.size = kBufferSize;
++  buffer_create_info.size = total_size();
+   buffer_create_info.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+                              VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
+   buffer_create_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+@@ -94,7 +94,7 @@
+       }
+     } else {
+       REXGPU_ERROR("Shared memory: Failed to create the {} MB Vulkan sparse buffer",
+-                   kBufferSize >> 20);
++                   total_size() >> 20);
+     }
+   }
+ 
+@@ -104,10 +104,10 @@
+         "Vulkan sparse binding is not used for shared memory emulation - video "
+         "memory usage may increase significantly because a full {} MB buffer "
+         "will be created",
+-        kBufferSize >> 20);
++        total_size() >> 20);
+     buffer_create_info.flags &= ~sparse_flags;
+     if (dfn.vkCreateBuffer(device, &buffer_create_info, nullptr, &buffer_) != VK_SUCCESS) {
+-      REXGPU_ERROR("Shared memory: Failed to create the {} MB Vulkan buffer", kBufferSize >> 20);
++      REXGPU_ERROR("Shared memory: Failed to create the {} MB Vulkan buffer", total_size() >> 20);
+       Shutdown();
+       return false;
+     }
+@@ -145,7 +145,7 @@
+       REXGPU_ERROR(
+           "Shared memory: Failed to allocate {} MB of memory for the Vulkan "
+           "buffer",
+-          kBufferSize >> 20);
++          total_size() >> 20);
+       Shutdown();
+       return false;
+     }
+@@ -198,8 +198,8 @@
+ }
+ 
+ void VulkanSharedMemory::Use(Usage usage, std::pair<uint32_t, uint32_t> written_range) {
+-  written_range.first = std::min(written_range.first, kBufferSize);
+-  written_range.second = std::min(written_range.second, kBufferSize - written_range.first);
++  written_range.first = std::min(written_range.first, total_size());
++  written_range.second = std::min(written_range.second, total_size() - written_range.first);
+   assert_true(usage != Usage::kRead || !written_range.second);
+   if (last_usage_ != usage || last_written_range_.second) {
+     VkPipelineStageFlags src_stage_mask, dst_stage_mask;
+@@ -290,20 +290,32 @@
+     uint32_t upload_range_start = upload_range.first;
+     uint32_t upload_range_length = upload_range.second;
+     while (upload_range_length) {
++      // There's no guest memory behind the plane window: only define, once, the
++      // contents of pages that haven't been resolved yet. Adjacent ranges are
++      // merged, so one may cross the end of guest RAM.
++      const uint32_t guest_pages = kBufferSize >> page_size_log2();
++      const bool plane_window = upload_range_start >= guest_pages;
++      const uint32_t upload_pages = std::min(
++          upload_range_length, plane_window ? upload_range_length : guest_pages - upload_range_start);
+       VkBuffer upload_buffer;
+       VkDeviceSize upload_buffer_offset, upload_buffer_size;
+       uint8_t* upload_buffer_mapping = upload_buffer_pool_->RequestPartial(
+-          submission_current, upload_range_length << page_size_log2(),
++          submission_current, upload_pages << page_size_log2(),
+           size_t(1) << page_size_log2(), upload_buffer, upload_buffer_offset, upload_buffer_size);
+       if (upload_buffer_mapping == nullptr) {
+         REXGPU_ERROR("Shared memory: Failed to get a Vulkan upload buffer");
+         successful = false;
+         break;
+       }
+-      MakeRangeValid(upload_range_start << page_size_log2(), uint32_t(upload_buffer_size), false);
+-      std::memcpy(upload_buffer_mapping,
+-                  memory().TranslatePhysical(upload_range_start << page_size_log2()),
+-                  upload_buffer_size);
++      MakeRangeValid(upload_range_start << page_size_log2(), uint32_t(upload_buffer_size),
++                     plane_window);
++      if (plane_window) {
++        std::memset(upload_buffer_mapping, 0, upload_buffer_size);
++      } else {
++        std::memcpy(upload_buffer_mapping,
++                    memory().TranslatePhysical(upload_range_start << page_size_log2()),
++                    upload_buffer_size);
++      }
+       if (upload_buffer_previous != upload_buffer && !upload_regions_.empty()) {
+         assert_true(upload_buffer_previous != VK_NULL_HANDLE);
+         command_buffer.CmdVkCopyBuffer(upload_buffer_previous, buffer_,
+--- a/src/graphics/vulkan/texture_cache.cpp
++++ b/src/graphics/vulkan/texture_cache.cpp
+@@ -1434,7 +1434,7 @@
+       source_base_start = source_base_start_unscaled;
+       source_base_range = rex::align(uint64_t(vulkan_texture.GetGuestBaseSize()),
+                                      uint64_t(source_length_alignment));
+-      if (source_base_range > uint64_t(SharedMemory::kBufferSize) - source_base_start) {
++      if (source_base_range > uint64_t(vulkan_shared_memory.total_size()) - source_base_start) {
+         return false;
+       }
+       write_descriptor_set_source_base_buffer_info.buffer = vulkan_shared_memory.buffer();
+@@ -1474,7 +1474,7 @@
+       source_mips_start = source_mips_start_unscaled;
+       source_mips_range = rex::align(uint64_t(vulkan_texture.GetGuestMipsSize()),
+                                      uint64_t(source_length_alignment));
+-      if (source_mips_range > uint64_t(SharedMemory::kBufferSize) - source_mips_start) {
++      if (source_mips_range > uint64_t(vulkan_shared_memory.total_size()) - source_mips_start) {
+         return false;
+       }
+       write_descriptor_set_source_mips_buffer_info.buffer = vulkan_shared_memory.buffer();

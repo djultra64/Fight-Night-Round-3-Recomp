@@ -49,14 +49,12 @@
     {
       "id": "resolution", "in": "main", "group": "Graphics",
       "label": "Resolution",
-      "help": "Choose a rendering preset. Above 1080p the game draws at an integer scale from a smaller canvas.",
+      "help": "Choose a rendering preset. The game draws at exactly this size. 1440p has 1.8 times and 2160p four times the pixels of 1080p. 2160p needs a powerful graphics card. Takes effect at the next launch.",
       "choices": [
         { "label": "1280 × 720", "set": { "fnr3_resolution": "\"720p\"" } },
-        { "label": "1600 × 900", "set": { "fnr3_resolution": "\"900p\"" } },
         { "label": "1920 × 1080", "set": { "fnr3_resolution": "\"1080p\"" } },
-        { "label": "2560 × 1440 (720p × 2)", "set": { "fnr3_resolution": "\"1440p\"" } },
-        { "label": "3200 × 1800 (900p × 2)", "set": { "fnr3_resolution": "\"1800p\"" } },
-        { "label": "3840 × 2160 (720p × 3)", "set": { "fnr3_resolution": "\"2160p\"" } }
+        { "label": "2560 × 1440", "set": { "fnr3_resolution": "\"1440p\"" } },
+        { "label": "3840 × 2160", "set": { "fnr3_resolution": "\"2160p\"" } }
       ],
       "defaults": { "fnr3_resolution": "\"720p\"" }
     },

@@ -1,0 +1,70 @@
+--- a/include/rex/ui/presenter.h
++++ b/include/rex/ui/presenter.h
+@@ -358,6 +358,14 @@
+   bool RefreshGuestOutput(uint32_t frontbuffer_width, uint32_t frontbuffer_height,
+                           uint32_t display_aspect_ratio_x, uint32_t display_aspect_ratio_y,
+                           std::function<bool(GuestOutputRefreshContext& context)> refresher);
++  // FNR3 optional diagnostics, work: djultra64. Called on the painting thread
++  // after every successful host present, with the ordinal of the guest output
++  // refresh it shows (from 1; 0 before the first). A repeated ordinal is a
++  // repaint, a skipped one is a guest image that never reached the host. Must
++  // not block. The host clock of the present is not the scan-out time.
++  using PresentObserver = void (*)(uint64_t guest_image) noexcept;
++  static void SetPresentObserver(PresentObserver observer) noexcept;
++
+   // The implementation must be callable from any thread, including from
+   // multiple at the same time, and it should acquire the latest guest output
+   // image via ConsumeGuestOutput.
+@@ -985,6 +993,10 @@
+   // Accessible only by refreshing, whether the last refresh contained an image
+   // rather than being blank.
+   bool guest_output_active_last_refresh_ = false;
++  // Refreshes requested so far, and the one held by each mailbox image. Owned
++  // like guest_output_properties_.
++  uint64_t guest_output_refresh_count_ = 0;
++  std::array<uint64_t, kGuestOutputMailboxSize> guest_output_ordinals_{};
+ 
+   // Ordered by the Z order, and then by the time of addition.
+   // Note: All the iteration logic involving this Z ordering must be the same as
+--- a/src/ui/presenter.cpp
++++ b/src/ui/presenter.cpp
+@@ -277,6 +277,14 @@
+ namespace rex {
+ namespace ui {
+ 
++namespace {
++std::atomic<Presenter::PresentObserver> present_observer{nullptr};
++}  // namespace
++
++void Presenter::SetPresentObserver(PresentObserver observer) noexcept {
++  present_observer.store(observer, std::memory_order_release);
++}
++
+ void Presenter::FatalErrorHostGpuLossCallback(bool is_responsible,
+                                               [[maybe_unused]] bool statically_from_ui_thread) {
+   // FatalError only reaches stderr, which a windowed game does not have.
+@@ -555,6 +563,8 @@
+     std::function<bool(GuestOutputRefreshContext& context)> refresher) {
+   GuestOutputProperties& writable_properties =
+       guest_output_properties_[guest_output_mailbox_writable_];
++  // Counted before anything can fail, so a lost image leaves a gap.
++  guest_output_ordinals_[guest_output_mailbox_writable_] = ++guest_output_refresh_count_;
+   writable_properties.frontbuffer_width = frontbuffer_width;
+   writable_properties.frontbuffer_height = frontbuffer_height;
+   writable_properties.display_aspect_ratio_x = display_aspect_ratio_x;
+@@ -1501,6 +1511,15 @@
+   assert_false(execute_ui_drawers && !is_in_ui_thread_paint_);
+   assert_true(surface_paint_connection_state_ == SurfacePaintConnectionState::kConnectedPaintable);
+   PaintResult result = PaintAndPresentImpl(execute_ui_drawers);
++  if (const PresentObserver observer = present_observer.load(std::memory_order_acquire);
++      observer &&
++      (result == PaintResult::kPresented || result == PaintResult::kPresentedSuboptimal)) {
++    // The image just painted is still the acquired one: only consumers change
++    // it, and the lock keeps the producer from reusing it.
++    std::lock_guard<std::mutex> consumer_lock(guest_output_mailbox_consumer_mutex_);
++    observer(guest_output_ordinals_[
++        guest_output_mailbox_acquired_and_ready_.load(std::memory_order_relaxed) & 3]);
++  }
+   switch (result) {
+     case PaintResult::kPresented:
+       surface_paint_connection_was_optimal_at_successful_paint_ = true;

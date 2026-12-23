@@ -15,8 +15,12 @@ def generate(sdk):
         'void VulkanRenderTargetCache::CommitEdramBufferShaderWrites(',
         'bool VulkanRenderTargetCache::DumpRenderTargets(',
     )
+    header = (sdk / 'include/rex/graphics/vulkan/render_target_cache.h').read_text()
+    offsets = extract(header, 'union DumpOffsets {') + ';\n'
+    policy = sdk / 'include/rex/graphics/fnr3_native_canvas.h'
     notice = source[:source.index('#include')]
-    return notice + PREFIX + '\n'.join(extract(source, s) for s in signatures) + MAIN
+    prefix = PREFIX.replace('// DUMP_OFFSETS\n', offsets)
+    return notice + f'#include "{policy.resolve().as_posix()}"\n' + prefix + '\n'.join(extract(source, s) for s in signatures) + MAIN
 
 
 PREFIX = r'''
@@ -30,12 +34,15 @@ PREFIX = r'''
 #define assert_true(x) assert(x)
 #define assert_unhandled_case(x) assert(false)
 #define assert_always(x) assert(false)
-namespace xenos {constexpr uint32_t kEdramTileWidthSamples=80,kEdramTileHeightSamples=16;}
+#define static_assert_size(type,size) static_assert(sizeof(type)==size)
+namespace xenos {constexpr uint32_t kEdramTileWidthSamples=80,kEdramTileHeightSamples=16,kEdramBaseTilesBits=11;}
+fnr3::port::canvas::NativeCanvas native_canvas_under_test;
+const fnr3::port::canvas::NativeCanvas& FNR3NativeCanvas(){return native_canvas_under_test;}
 struct Event {bool dispatch;VkPipelineStageFlags src=0,dst=0;VkAccessFlags read=0,write=0;};
-struct Observed {inline static std::vector<Event> events;};
+struct Observed {inline static std::vector<Event> events;inline static uint32_t offsets=0;};
 struct DeferredCommandBuffer {
  void CmdVkBindDescriptorSets(VkPipelineBindPoint,VkPipelineLayout,uint32_t,uint32_t,const VkDescriptorSet*,uint32_t,const uint32_t*){}
- void CmdVkPushConstants(VkPipelineLayout,VkShaderStageFlags,uint32_t,uint32_t,const void*){}
+ void CmdVkPushConstants(VkPipelineLayout,VkShaderStageFlags,uint32_t offset,uint32_t,const void* data){if(offset==4)Observed::offsets=*static_cast<const uint32_t*>(data);}
  void CmdVkDispatch(uint32_t x,uint32_t y,uint32_t z){assert(x&&y&&z==1);Observed::events.push_back({true});}
 };
 struct Processor {
@@ -60,7 +67,7 @@ struct RenderTargetKey {
 };
 struct RenderTarget {virtual ~RenderTarget()=default;};
 struct VulkanRenderTarget : RenderTarget {
- uint32_t sort=0;RenderTargetKey key()const{return {};}
+ uint32_t sort=0;RenderTargetKey target_key;RenderTargetKey key()const{return target_key;}
  void SetTemporarySortIndex(uint32_t s){sort=s;}uint32_t temporary_sort_index()const{return sort;}
  VkImage image()const{return (VkImage)2;}VkPipelineStageFlags current_stage_mask()const{return VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;}
  VkAccessFlags current_access_mask()const{return VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;}
@@ -81,7 +88,7 @@ struct DumpInvocation {
  bool operator<(const DumpInvocation&)const{return false;}
 };
 struct DumpPitches {uint32_t dest_pitch=0,source_pitch=0;bool operator!=(const DumpPitches& b)const{return dest_pitch!=b.dest_pitch||source_pitch!=b.source_pitch;}};
-struct DumpOffsets {uint32_t source_base_tiles=0,dispatch_first_tile=0;bool operator!=(const DumpOffsets& b)const{return source_base_tiles!=b.source_base_tiles||dispatch_first_tile!=b.dispatch_first_tile;}};
+// DUMP_OFFSETS
 struct VulkanRenderTargetCache {
  enum class EdramBufferUsage{kFragmentRead,kFragmentReadWrite,kComputeRead,kComputeWrite,kTransferRead,kTransferWrite};
  enum class EdramBufferModificationStatus{kUnmodified,kViaInterlock,kViaUnordered};
@@ -103,14 +110,23 @@ struct VulkanRenderTargetCache {
  void UseEdramBuffer(EdramBufferUsage);
  void MarkEdramBufferModified(EdramBufferModificationStatus=EdramBufferModificationStatus::kViaUnordered);
  void CommitEdramBufferShaderWrites(EdramBufferModificationStatus=EdramBufferModificationStatus::kViaUnordered);
- bool DumpRenderTargets(uint32_t,uint32_t,uint32_t,uint32_t);
+ bool DumpRenderTargets(uint32_t,uint32_t,uint32_t,uint32_t,uint32_t);
 };
 '''
 
 MAIN = r'''
 int main(int argc,char** argv){
  if(argc!=2)return 2;std::string mode=argv[1];VulkanRenderTargetCache cache;
- auto dump=[&](){return cache.DumpRenderTargets(0,1,1,32);};
+ auto dump=[&](){return cache.DumpRenderTargets(0,1,1,32,0);};
+ if(mode=="offsets"){
+  // Original packing: absolute EDRAM tile and base of the source.
+  cache.target.target_key.base_tiles=1000;
+  assert(cache.DumpRenderTargets(1040,1,1,32,40)&&Observed::offsets==(1040u|1000u<<12));
+  // Native canvas: a base beyond 2048 tiles, stored from the start of the copy.
+  native_canvas_under_test={3840,2160};cache.target.target_key.base_tiles=26112;
+  assert(cache.DumpRenderTargets(26112+96,1,1,48,96)&&Observed::offsets==(96u|96u<<16));
+  return 0;
+ }
  if(mode=="partial_abort"){cache.rectangles=2;cache.fail_pipeline=2;assert(!dump());cache.rectangles=1;cache.fail_pipeline=0;}
  else {assert(dump());}
  if(mode=="normal")cache.UseEdramBuffer(VulkanRenderTargetCache::EdramBufferUsage::kComputeRead);

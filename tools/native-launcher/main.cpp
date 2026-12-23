@@ -1,6 +1,7 @@
 // Player entry point. The setup worker waits for each game process without polling it.
 // Work by djultra64.
 #include "platform.h"
+#include "report.h"
 #include "setup.h"
 
 #include <chrono>
@@ -106,19 +107,21 @@ struct Attempt {
   void save(const Json& record) const {
     if (dir.empty()) return;
     try {
-      atomic_text(dir / "attempt.json", record.dump(2) + "\n");
+      // A damaged log line must not prevent this record from being written.
+      atomic_text(dir / "attempt.json", record.dump(2, ' ', false, Json::error_handler_t::replace) + "\n");
     } catch (const std::exception& error) {
       std::cerr << "Could not record launch diagnostics: " << error.what() << '\n';
     }
   }
 };
 
-Attempt begin_attempt(const fs::path& logs, const std::string& session, int number, bool managed) {
+Attempt begin_attempt(const fs::path& logs, const std::string& session, int number, bool managed,
+                      const std::string& header) {
   const auto suffix = (number < 10 ? "0" : "") + std::to_string(number);
-  auto make = [](const fs::path& dir, const fs::path& log) {
+  auto make = [&](const fs::path& dir, const fs::path& log) {
     if (!fs::create_directories(dir) || fs::exists(log))
       throw std::runtime_error("Log location already in use.");
-    write_text(log, "");
+    write_text(log, "[" + utc() + "] [info] [launcher] " + header + ", attempt " + std::to_string(number) + "\n");
     return Attempt{dir, log};
   };
   try {
@@ -157,8 +160,11 @@ int launch(const Options& options, const Paths& paths) {
       "--cache_root=" + path_utf8(paths.cache),
       "--fnr3_frontend_root=" + path_utf8(paths.generated / "port-overrides"),
       "--fnr3_glyph_root=" + path_utf8(paths.generated / "input-glyphs")};
+  const auto identity = package_identity(paths.package);
+  const auto homes = home_folders();
   for (int number = 1;; ++number) {
-    auto attempt = begin_attempt(paths.logs, session, number, options.managed);
+    auto attempt = begin_attempt(paths.logs, session, number, options.managed,
+                                 "Fight Night Round 3 Recomp " + identity + ", " + platform);
     auto args = base;
     args.push_back("--log_file=" + path_utf8(attempt.log));
     if (!custom_level) args.push_back(options.diagnostics ? "--log_level=info" : "--log_level=error");
@@ -169,15 +175,16 @@ int launch(const Options& options, const Paths& paths) {
       unsetenv_utf8("FNR3_DIAGNOSTICS_DIR");
     Json record = {{"schema", 1}, {"session", session}, {"attempt", number},
                    {"started_utc", utc()}, {"status", "launching"}, {"launcher_pid", pid},
-                   {"platform", platform}, {"executable", path_utf8(exe)},
-                   {"runtime_log", path_utf8(attempt.log)}, {"diagnostics", options.diagnostics}};
+                   {"platform", platform}, {"version", identity},
+                   {"executable", redact(path_utf8(exe), homes)},
+                   {"runtime_log", redact(path_utf8(attempt.log), homes)}, {"diagnostics", options.diagnostics}};
     attempt.save(record);
     auto start = std::chrono::steady_clock::now();
     int result;
     try {
       result = run_child(exe, args, paths.package);
     } catch (const std::exception& error) {
-      record.update(Json{{"status", "launch_failed"}, {"error", error.what()}, {"finished_utc", utc()}});
+      record.update(Json{{"status", "launch_failed"}, {"error", redact(error.what(), homes)}, {"finished_utc", utc()}});
       attempt.save(record);
       throw;
     }
@@ -186,6 +193,13 @@ int launch(const Options& options, const Paths& paths) {
     record.update(Json{{"returncode", result}, {"finished_utc", utc()},
                        {"elapsed_ms", std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count()},
                        {"status", result == restart ? "restart_requested" : "finished"}});
+    if (!attempt.dir.empty()) {
+      try {
+        record["first_error"] = close_log(attempt.log, utc(), result, std::chrono::duration<double>(elapsed).count());
+      } catch (const std::exception& error) {
+        std::cerr << "Could not finish the game log: " << error.what() << '\n';
+      }
+    }
     attempt.save(record);
     if (result != restart) return result;
   }

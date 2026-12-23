@@ -33,8 +33,7 @@ inline std::string SerializePortSettings(const PortSettings& s) {
     "fnr3_input_family = \""+s.input_family+"\"\n"
     "fnr3_action_bindings = \""+mapping+"\"\n";
 }
-inline void SavePortSettingsFile(const std::filesystem::path& path,const PortSettings& settings) {
-  const auto content=SerializePortSettings(settings); // Validate before creating anything.
+inline void ReplaceSettingsFile(const std::filesystem::path& path,const std::string& content) {
   if(path.empty())throw std::invalid_argument("Missing settings destination");
   if(!path.parent_path().empty())std::filesystem::create_directories(path.parent_path());
   static std::atomic<uint64_t> nonce{0};
@@ -48,5 +47,8 @@ inline void SavePortSettingsFile(const std::filesystem::path& path,const PortSet
     std::filesystem::rename(temporary,path);
 #endif
   }catch(...){std::error_code ignored;std::filesystem::remove(temporary,ignored);throw;}
+}
+inline void SavePortSettingsFile(const std::filesystem::path& path,const PortSettings& settings) {
+  ReplaceSettingsFile(path,SerializePortSettings(settings)); // Validate before creating anything.
 }
 } // namespace fnr3::port
