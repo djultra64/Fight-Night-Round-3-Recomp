@@ -1,4 +1,4 @@
-# Known issues — 1.0.10
+# Known issues — 1.0.11
 
 RecompLauncher keeps its own copy and saves under `recompdata`. Back up standalone saves before [moving a profile](installation.md#recomplauncher). If an older launcher asks for Python, extract the complete current download to a new directory and update any shortcuts to use its launcher.
 

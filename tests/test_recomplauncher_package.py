@@ -45,7 +45,11 @@ class LauncherPackages(unittest.TestCase):
                 with patch.object(build, 'layout', return_value=(home, sdk, project, work)), \
                         patch.object(build, 'bundle_installer'):
                     build.package_port(target, package)
-                files = json.loads((package / 'package-manifest.json').read_text())['files']
+                manifest = json.loads((package / 'package-manifest.json').read_text())
+                record = json.loads((package / 'build-record.json').read_text())
+                self.assertEqual(manifest['version'], build.VERSION)
+                self.assertEqual(record['version'], build.RUNTIME_VERSION)
+                files = manifest['files']
                 self.assertFalse(any(Path(f).suffix.lower() in {'.py', '.pyc', '.pyw', '.pyd'} for f in files))
                 self.assertFalse(any('python' in Path(f).name.lower() for f in files))
                 self.assertIn(artifacts[1], (package / start).read_text())

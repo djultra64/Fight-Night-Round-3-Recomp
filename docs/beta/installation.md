@@ -34,7 +34,7 @@ The authoritative record is `config/input-manifest.json` in the source, or `supp
 
 1. Install a Vulkan 1.3 driver. In [RecompLauncher](https://recomplauncher.com/game/fight-night-round-3-recomp), install the game and open **Easy Setup**.
 2. Choose the verified USA ISO or a complete, unmodified extraction containing `default.xex`. Keep the source separate from the installation. Allow 5 GiB plus cache space for the imported files.
-3. Choose **Play**. Setup keeps its own copy for updates. If the application closes during setup, run Easy Setup again. If a file is missing from the imported copy, select the original again. Back up any incomplete copies before removing them.
+3. Choose **Play** to open the game directly. Setup keeps its own copy for updates. If the application closes during setup, run Easy Setup again. If a file is missing from the imported copy, select the original again. Back up any incomplete copies before removing them.
 4. Change graphics or button prompts on the game page with the game closed. The in-game menu also supports action remapping. A new Big Picture profile defaults to fullscreen.
 
 RecompLauncher supplies the path to `recompdata`. The game uses the same layout on both systems.

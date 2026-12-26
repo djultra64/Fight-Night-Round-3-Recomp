@@ -17,7 +17,9 @@ import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PRODUCT = 'Fight Night Round 3 Recomp'
-VERSION = '1.0.10'
+VERSION = '1.0.11'
+# This release only updates RecompLauncher metadata. Preserve the original build record.
+RUNTIME_VERSION = '1.0.10'
 EXTRACT_XISO_PIN = '3f5b62cfe68f000b0e3c8a30104973f3a297948e'
 PIN = 'f5337cdc947ff6d4c4196737e2c807a48f2a1fc2'
 PATCHES = (
@@ -531,7 +533,7 @@ def package_port(target, output, dry_run=False):
     public_record = {key: record[key] for key in (
         'owner', 'target', 'sdk', 'sdk_inputs_sha256', 'configuration', 'clock',
         'artifacts', 'runtime_redistributables') if key in record}
-    public_record.update({'product': PRODUCT, 'version': VERSION, 'channel': 'release',
+    public_record.update({'product': PRODUCT, 'version': RUNTIME_VERSION, 'channel': 'release',
                           'backend': record.get('backend', 'Vulkan'), 'default_simulation_hz': 60, 'simulation_hz_options': [30, 60],
                           'loader_dependencies': record.get('loader_dependencies', {})})
     write_json(output / 'build-record.json', public_record)

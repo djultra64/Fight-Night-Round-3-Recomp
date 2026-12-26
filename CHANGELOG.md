@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.11
+
+- Declare **Straight to Game** support in the Windows and Linux RecompLauncher manifests. Both packages use the v1.0.10 binaries. See the [release notes](docs/beta/release-notes-1.0.11.md).
+
 ## 1.0.10
 
 - Keep even frame times in fights at 60 FPS. A slightly late frame no longer waits for another full display interval, and the frame limit keeps its rhythm after it.
