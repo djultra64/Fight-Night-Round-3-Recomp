@@ -6,6 +6,8 @@
 
 **Version 1.0.11 · Project work by [djultra64](https://github.com/djultra64)**
 
+This project was created with AI assistance. If that's not your cup of tea, feel free to move along.
+
 ![Arturo Gatti and Micky Ward in the ring in Fight Night Round 3 Recomp](docs/images/gameplay.jpg)
 
 ## How to play
