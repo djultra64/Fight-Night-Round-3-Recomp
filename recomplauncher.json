@@ -26,7 +26,7 @@
       "{data}/cache/input-glyphs/manifest.json"
     ]
   },
-  "start": { "program": ["launch.cmd", "launch.sh"] },
+  "start": { "program": ["launch.cmd", "launch.sh"], "opens": "game" },
   "saves": ["{data}/user"],
   "folders": {
     "game": [{ "path": "{data}/game-data" }],

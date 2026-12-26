@@ -26,6 +26,7 @@ class LauncherProfile(unittest.TestCase):
         self.assertEqual(dump['size'], record['iso']['size'])
         docs = (ROOT / 'docs/beta/installation.md').read_text(encoding='utf-8')
         self.assertIn(f"CRC32 `{dump['crc32']}`", docs)
+        self.assertEqual(profile['start'].get('opens'), 'game')
         self.assertEqual(profile['start'].get('args', []), [])
         prepare = profile['prepare']
         self.assertEqual(prepare['program'], profile['start']['program'])
